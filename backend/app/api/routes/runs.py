@@ -1,0 +1,47 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+from app.db.session import get_db
+from app.models.entities import TestSuite, TestCase, TestRun, TestResult
+from app.schemas.contracts import RunCreate, RunOut
+from app.services.execution import execute_case
+
+router = APIRouter(prefix="/api/v1", tags=["Test Runs"])
+
+
+@router.post("/suites/{suite_id}/runs", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+def execute_suite(suite_id: int, payload: RunCreate, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    cases = db.scalars(select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.id)).all()
+    run = TestRun(suite_id=suite_id, target_url=payload.target_url, status="running", total=len(cases))
+    db.add(run)
+    db.flush()
+
+    results = [execute_case(case, payload.target_url) for case in cases]
+    run.passed = sum(1 for result in results if result["status"] == "passed")
+    run.failed = len(results) - run.passed
+    run.status = "completed" if run.failed == 0 else "completed_with_failures"
+    for result in results:
+        db.add(TestResult(run_id=run.id, **result))
+    db.commit()
+    saved = db.scalar(
+        select(TestRun).where(TestRun.id == run.id).options(selectinload(TestRun.results))
+    )
+    return saved
+
+
+@router.get("/runs", response_model=list[RunOut])
+def list_runs(db: Session = Depends(get_db)):
+    return db.scalars(
+        select(TestRun).options(selectinload(TestRun.results)).order_by(TestRun.id.desc()).limit(50)
+    ).all()
+
+
+@router.get("/runs/{run_id}", response_model=RunOut)
+def get_run(run_id: int, db: Session = Depends(get_db)):
+    run = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
+    if not run:
+        raise HTTPException(404, "Test run not found")
+    return run

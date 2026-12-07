@@ -1,0 +1,92 @@
+from datetime import datetime
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class SuiteCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(default="", max_length=2000)
+
+
+class SuiteUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class SuiteOut(BaseModel):
+    id: int
+    name: str
+    description: str
+    created_at: datetime
+    case_count: int = 0
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CaseCreate(BaseModel):
+    suite_id: int
+    name: str = Field(min_length=2, max_length=160)
+    description: str = Field(default="", max_length=2000)
+    target_path: str = Field(min_length=1, max_length=2048)
+    expected_status: int = Field(default=200, ge=100, le=599)
+
+    @field_validator("target_path")
+    @classmethod
+    def validate_target_path(cls, value: str) -> str:
+        if value.startswith(("http://", "https://")):
+            raise ValueError("Use a path such as '/' or '/health', not a full URL.")
+        if not value.startswith("/"):
+            raise ValueError("Target path must start with '/'.")
+        return value
+
+
+class CaseUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    target_path: str | None = Field(default=None, min_length=1, max_length=2048)
+    expected_status: int | None = Field(default=None, ge=100, le=599)
+
+
+class CaseOut(BaseModel):
+    id: int
+    suite_id: int
+    name: str
+    description: str
+    target_path: str
+    expected_status: int
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RunCreate(BaseModel):
+    target_url: str = Field(min_length=8, max_length=2048)
+
+    @field_validator("target_url")
+    @classmethod
+    def validate_target_url(cls, value: str) -> str:
+        from urllib.parse import urlparse
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Target URL must be a valid http:// or https:// URL.")
+        return value.rstrip("/")
+
+
+class ResultOut(BaseModel):
+    id: int
+    case_id: int
+    case_name: str
+    status: str
+    actual_status: int | None
+    expected_status: int
+    duration_ms: int
+    error_message: str
+
+
+class RunOut(BaseModel):
+    id: int
+    suite_id: int
+    target_url: str
+    status: str
+    total: int
+    passed: int
+    failed: int
+    started_at: datetime
+    results: list[ResultOut] = []

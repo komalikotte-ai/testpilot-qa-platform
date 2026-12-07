@@ -1,0 +1,60 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from sqlalchemy import select
+from app.db.session import get_db
+from app.models.entities import TestSuite, TestCase
+from app.schemas.contracts import SuiteCreate, SuiteUpdate, SuiteOut
+
+router = APIRouter(prefix="/api/v1/suites", tags=["Test Suites"])
+
+
+def serialize_suite(db: Session, suite: TestSuite):
+    return SuiteOut(
+        id=suite.id, name=suite.name, description=suite.description,
+        created_at=suite.created_at,
+        case_count=db.scalar(select(TestCase).where(TestCase.suite_id == suite.id).count())
+        if False else len(suite.cases),
+    )
+
+
+@router.get("", response_model=list[SuiteOut])
+def list_suites(db: Session = Depends(get_db)):
+    return [serialize_suite(db, suite) for suite in db.scalars(select(TestSuite).order_by(TestSuite.id.desc())).all()]
+
+
+@router.post("", response_model=SuiteOut, status_code=status.HTTP_201_CREATED)
+def create_suite(payload: SuiteCreate, db: Session = Depends(get_db)):
+    suite = TestSuite(**payload.model_dump())
+    db.add(suite)
+    db.commit()
+    db.refresh(suite)
+    return serialize_suite(db, suite)
+
+
+@router.get("/{suite_id}", response_model=SuiteOut)
+def get_suite(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    return serialize_suite(db, suite)
+
+
+@router.patch("/{suite_id}", response_model=SuiteOut)
+def update_suite(suite_id: int, payload: SuiteUpdate, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(suite, key, value)
+    db.commit()
+    db.refresh(suite)
+    return serialize_suite(db, suite)
+
+
+@router.delete("/{suite_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_suite(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    db.delete(suite)
+    db.commit()

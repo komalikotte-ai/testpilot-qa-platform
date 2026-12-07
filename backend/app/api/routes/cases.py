@@ -1,0 +1,48 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.db.session import get_db
+from app.models.entities import TestCase, TestSuite
+from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut
+
+router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
+
+
+@router.get("", response_model=list[CaseOut])
+def list_cases(suite_id: int | None = None, db: Session = Depends(get_db)):
+    query = select(TestCase).order_by(TestCase.id.desc())
+    if suite_id is not None:
+        query = query.where(TestCase.suite_id == suite_id)
+    return db.scalars(query).all()
+
+
+@router.post("", response_model=CaseOut, status_code=status.HTTP_201_CREATED)
+def create_case(payload: CaseCreate, db: Session = Depends(get_db)):
+    if not db.get(TestSuite, payload.suite_id):
+        raise HTTPException(404, "Test suite not found")
+    case = TestCase(**payload.model_dump())
+    db.add(case)
+    db.commit()
+    db.refresh(case)
+    return case
+
+
+@router.patch("/{case_id}", response_model=CaseOut)
+def update_case(case_id: int, payload: CaseUpdate, db: Session = Depends(get_db)):
+    case = db.get(TestCase, case_id)
+    if not case:
+        raise HTTPException(404, "Test case not found")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(case, key, value)
+    db.commit()
+    db.refresh(case)
+    return case
+
+
+@router.delete("/{case_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_case(case_id: int, db: Session = Depends(get_db)):
+    case = db.get(TestCase, case_id)
+    if not case:
+        raise HTTPException(404, "Test case not found")
+    db.delete(case)
+    db.commit()

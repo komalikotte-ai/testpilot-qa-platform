@@ -1,0 +1,179 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { api } from "./api";
+import type { Suite, TestCase, TestRun } from "./types";
+
+type Tab = "overview" | "suites" | "cases" | "runs";
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>("overview");
+  const [suites, setSuites] = useState<Suite[]>([]);
+  const [cases, setCases] = useState<TestCase[]>([]);
+  const [runs, setRuns] = useState<TestRun[]>([]);
+  const [selectedSuite, setSelectedSuite] = useState<number | "">("");
+  const [suiteName, setSuiteName] = useState("");
+  const [suiteDescription, setSuiteDescription] = useState("");
+  const [caseName, setCaseName] = useState("");
+  const [caseDescription, setCaseDescription] = useState("");
+  const [casePath, setCasePath] = useState("/");
+  const [expectedStatus, setExpectedStatus] = useState(200);
+  const [targetUrl, setTargetUrl] = useState("https://example.com");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [apiHealthy, setApiHealthy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [suiteData, caseData, runData, health] = await Promise.all([
+        api.suites(), api.cases(), api.runs(), api.health(),
+      ]);
+      setSuites(suiteData);
+      setCases(caseData);
+      setRuns(runData);
+      setApiHealthy(health.status === "healthy");
+      setSelectedSuite((current) => current || suiteData[0]?.id || "");
+      setError("");
+    } catch (err) {
+      setApiHealthy(false);
+      setError(err instanceof Error ? err.message : "Unable to connect to API");
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const selectedCases = useMemo(
+    () => cases.filter((item) => item.suite_id === Number(selectedSuite)),
+    [cases, selectedSuite],
+  );
+
+  async function perform(action: () => Promise<unknown>, success: string) {
+    setBusy(true); setError(""); setNotice("");
+    try { await action(); await refresh(); setNotice(success); }
+    catch (err) { setError(err instanceof Error ? err.message : "Something went wrong"); }
+    finally { setBusy(false); }
+  }
+
+  function createSuite(event: FormEvent) {
+    event.preventDefault();
+    if (!suiteName.trim()) return;
+    void perform(() => api.createSuite({ name: suiteName, description: suiteDescription }), "Test suite created.");
+    setSuiteName(""); setSuiteDescription("");
+  }
+
+  function createCase(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedSuite || !caseName.trim()) return;
+    void perform(() => api.createCase({
+      suite_id: Number(selectedSuite), name: caseName, description: caseDescription,
+      target_path: casePath, expected_status: expectedStatus,
+    }), "Test case created.");
+    setCaseName(""); setCaseDescription("");
+  }
+
+  function runSuite() {
+    if (!selectedSuite) { setError("Create or select a suite first."); return; }
+    if (selectedCases.length === 0) { setError("Add at least one test case to this suite."); return; }
+    void perform(() => api.execute(Number(selectedSuite), targetUrl), "Suite execution finished.");
+    setTab("runs");
+  }
+
+  const totalPassed = runs.reduce((sum, run) => sum + run.passed, 0);
+  const totalFailed = runs.reduce((sum, run) => sum + run.failed, 0);
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><div className="brand-mark">T</div><div><strong>TestPilot</strong><span>QUALITY CONTROL</span></div></div>
+        <div className="workspace-label">WORKSPACE</div>
+        <nav>
+          {(["overview", "suites", "cases", "runs"] as Tab[]).map((item) => (
+            <button key={item} className={tab === item ? "nav-item active" : "nav-item"} onClick={() => setTab(item)}>
+              <span className="nav-icon">{({ overview: "▦", suites: "▤", cases: "☷", runs: "◷" })[item]}</span>
+              {({ overview: "Overview", suites: "Test suites", cases: "Test cases", runs: "Test runs" })[item]}
+              {item === "runs" && runs.length > 0 && <span className="nav-count">{runs.length}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom"><div className="api-indicator"><i className={apiHealthy ? "online" : "offline"} /> API {apiHealthy ? "connected" : "disconnected"}</div><span>TestPilot MVP · v1.0</span></div>
+      </aside>
+
+      <main className="main-content">
+        <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-sep">/</span><strong>{tab === "overview" ? "Overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : "Test runs"}</strong></div><button className="refresh-btn" onClick={() => void refresh()}>↻ Refresh</button></header>
+        <section className="page">
+          <div className="page-heading"><div><div className="eyebrow">QUALITY ASSURANCE / CONTROL CENTER</div><h1>{tab === "overview" ? "Testing overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : "Execution history"}</h1><p>Manage automated checks and track the quality of your applications.</p></div><div className="date-chip">● &nbsp; Live workspace</div></div>
+
+          {error && <div className="alert error">{error}<button onClick={() => setError("")}>×</button></div>}
+          {notice && <div className="alert success">{notice}<button onClick={() => setNotice("")}>×</button></div>}
+
+          {tab === "overview" && <>
+            <div className="stats-grid">
+              <Stat label="TEST SUITES" value={suites.length} detail="Configured collections" icon="▤" />
+              <Stat label="TEST CASES" value={cases.length} detail="Available checks" icon="☷" />
+              <Stat label="PASSED CHECKS" value={totalPassed} detail="Across recorded runs" icon="✓" />
+              <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
+            </div>
+            <div className="content-grid">
+              <section className="panel"><PanelTitle title="Quick execution" subtitle="Run a suite against an authorized target." />
+                <div className="field"><label>TEST SUITE</label><select value={selectedSuite} onChange={(e) => setSelectedSuite(e.target.value ? Number(e.target.value) : "")}><option value="">Select a suite</option>{suites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+                <div className="field"><label>TARGET BASE URL</label><input value={targetUrl} onChange={(e) => setTargetUrl(e.target.value)} placeholder="https://your-staging-site.com" /></div>
+                <div className="run-summary"><span>{selectedCases.length} test cases selected</span><span>Browser: Chromium</span></div>
+                <button className="primary-btn full" disabled={busy || !apiHealthy} onClick={runSuite}>{busy ? "Executing…" : "▶  Run selected suite"}</button>
+                <p className="helper">Only test websites and environments you are authorized to access.</p>
+              </section>
+              <section className="panel"><PanelTitle title="Recent activity" subtitle="Latest test executions" />
+                {runs.length === 0 ? <Empty title="No test runs yet" text="Your suite executions will appear here." /> : <div className="activity-list">{runs.slice(0, 5).map((run) => <RunRow key={run.id} run={run} />)}</div>}
+              </section>
+            </div>
+            <section className="panel"><PanelTitle title="Test suites" subtitle="Your configured test collections" action={<button className="text-btn" onClick={() => setTab("suites")}>Manage suites →</button>} />
+              {suites.length === 0 ? <Empty title="No suites created" text="Create your first suite to start organizing checks." /> : <SuiteList suites={suites} onSelect={(id) => { setSelectedSuite(id); setTab("cases"); }} />}
+            </section>
+          </>}
+
+          {tab === "suites" && <div className="content-grid">
+            <section className="panel"><PanelTitle title="Create a test suite" subtitle="Group related checks together." />
+              <form onSubmit={createSuite}><div className="field"><label>SUITE NAME</label><input value={suiteName} onChange={(e) => setSuiteName(e.target.value)} placeholder="e.g. Checkout flow" required minLength={2} /></div><div className="field"><label>DESCRIPTION</label><textarea value={suiteDescription} onChange={(e) => setSuiteDescription(e.target.value)} placeholder="What does this suite validate?" rows={4} /></div><button className="primary-btn" disabled={busy}>Create suite</button></form>
+            </section>
+            <section className="panel"><PanelTitle title="All test suites" subtitle={`${suites.length} suite(s) configured`} />
+              {suites.length === 0 ? <Empty title="Nothing here yet" text="Create a suite using the form." /> : <div className="suite-list">{suites.map((suite) => <div className="suite-card" key={suite.id}><div className="suite-symbol">▤</div><div className="suite-info"><strong>{suite.name}</strong><span>{suite.description || "No description"} · {suite.case_count} cases</span></div><button className="small-btn" onClick={() => { setSelectedSuite(suite.id); setTab("cases"); }}>Open</button><button className="icon-btn danger" title="Delete suite" onClick={() => { if (confirm("Delete this suite and its cases/runs?")) void perform(() => api.deleteSuite(suite.id), "Suite deleted."); }}>×</button></div>)}</div>}
+            </section>
+          </div>}
+
+          {tab === "cases" && <div className="content-grid">
+            <section className="panel"><PanelTitle title="Add a test case" subtitle="Define an HTTP response smoke check." />
+              <form onSubmit={createCase}><div className="field"><label>TEST SUITE</label><select value={selectedSuite} onChange={(e) => setSelectedSuite(e.target.value ? Number(e.target.value) : "")} required><option value="">Select suite</option>{suites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div><div className="field"><label>CASE NAME</label><input value={caseName} onChange={(e) => setCaseName(e.target.value)} placeholder="Homepage returns successfully" required minLength={2} /></div><div className="field"><label>DESCRIPTION</label><textarea value={caseDescription} onChange={(e) => setCaseDescription(e.target.value)} rows={3} placeholder="Describe what is being checked" /></div><div className="field"><label>URL PATH</label><input value={casePath} onChange={(e) => setCasePath(e.target.value)} placeholder="/" required /></div><div className="field"><label>EXPECTED HTTP STATUS</label><input type="number" min={100} max={599} value={expectedStatus} onChange={(e) => setExpectedStatus(Number(e.target.value))} /></div><button className="primary-btn" disabled={busy || !selectedSuite}>Add test case</button></form>
+            </section>
+            <section className="panel"><PanelTitle title="Test cases" subtitle={selectedSuite ? `Cases in ${suites.find((s) => s.id === Number(selectedSuite))?.name || "selected suite"}` : "Select a suite to view cases"} />
+              {selectedCases.length === 0 ? <Empty title="No test cases" text="Add a case to the selected suite." /> : <div className="case-list">{selectedCases.map((item) => <div className="case-row" key={item.id}><div className="case-check">✓</div><div className="case-info"><strong>{item.name}</strong><span>{item.target_path} · expects HTTP {item.expected_status}</span></div><button className="icon-btn danger" title="Delete case" onClick={() => void perform(() => api.deleteCase(item.id), "Test case deleted.")}>×</button></div>)}</div>}
+            </section>
+          </div>}
+
+          {tab === "runs" && <section className="panel"><PanelTitle title="Execution history" subtitle="Recorded browser smoke-test runs" />
+            {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{runs.map((run) => <div className="table-row" key={run.id}><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}
+          </section>}
+          <footer>TestPilot QA Platform <span>Built for reliable software quality · MVP</span></footer>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function Stat({ label, value, detail, icon }: { label: string; value: number; detail: string; icon: string }) {
+  return <div className="stat-card"><div className="stat-top"><span>{label}</span><i>{icon}</i></div><strong>{value.toString().padStart(2, "0")}</strong><small>{detail}</small></div>;
+}
+function PanelTitle({ title, subtitle, action }: { title: string; subtitle: string; action?: ReactNode }) {
+  return <div className="panel-title"><div><h2>{title}</h2><p>{subtitle}</p></div>{action}</div>;
+}
+function Empty({ title, text }: { title: string; text: string }) {
+  return <div className="empty-state"><div>◇</div><strong>{title}</strong><span>{text}</span></div>;
+}
+function Status({ status }: { status: string }) {
+  const good = status === "passed" || status === "completed";
+  return <span className={`status ${good ? "good" : "bad"}`}><i />{status.replace(/_/g, " ")}</span>;
+}
+function RunRow({ run }: { run: TestRun }) {
+  return <div className="activity-row"><div className="activity-icon">◷</div><div><strong>Run #{run.id}</strong><span>{run.total} checks · {run.target_url}</span></div><Status status={run.status} /></div>;
+}
+function SuiteList({ suites, onSelect }: { suites: Suite[]; onSelect: (id: number) => void }) {
+  return <div className="suite-list">{suites.slice(0, 6).map((suite) => <button className="suite-card clickable" key={suite.id} onClick={() => onSelect(suite.id)}><div className="suite-symbol">▤</div><div className="suite-info"><strong>{suite.name}</strong><span>{suite.case_count} test cases · {suite.description || "No description"}</span></div><span className="arrow">→</span></button>)}</div>;
+}

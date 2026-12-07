@@ -1,0 +1,37 @@
+export interface Suite {
+  id: number;
+  name: string;
+  description: string;
+  created_at: string;
+  case_count: number;
+}
+export interface TestCase {
+  id: number;
+  suite_id: number;
+  name: string;
+  description: string;
+  target_path: string;
+  expected_status: number;
+  created_at: string;
+}
+export interface Result {
+  id: number;
+  case_id: number;
+  case_name: string;
+  status: string;
+  actual_status: number | null;
+  expected_status: number;
+  duration_ms: number;
+  error_message: string;
+}
+export interface TestRun {
+  id: number;
+  suite_id: number;
+  target_url: string;
+  status: string;
+  total: number;
+  passed: number;
+  failed: number;
+  started_at: string;
+  results: Result[];
+}

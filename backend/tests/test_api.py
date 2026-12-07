@@ -1,0 +1,59 @@
+def test_health(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "healthy"
+
+
+def test_create_suite_and_case(client):
+    suite_response = client.post("/api/v1/suites", json={
+        "name": "Website smoke tests",
+        "description": "Basic availability checks",
+    })
+    assert suite_response.status_code == 201
+    suite = suite_response.json()
+    assert suite["case_count"] == 0
+
+    case_response = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"],
+        "name": "Homepage responds",
+        "description": "Check homepage returns HTTP 200",
+        "target_path": "/",
+        "expected_status": 200,
+    })
+    assert case_response.status_code == 201
+    assert case_response.json()["suite_id"] == suite["id"]
+
+    listed = client.get(f"/api/v1/cases?suite_id={suite['id']}")
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+
+
+def test_case_requires_existing_suite(client):
+    response = client.post("/api/v1/cases", json={
+        "suite_id": 999,
+        "name": "Missing suite case",
+        "target_path": "/",
+        "expected_status": 200,
+    })
+    assert response.status_code == 404
+
+
+def test_invalid_case_path(client):
+    suite = client.post("/api/v1/suites", json={"name": "Valid suite"}).json()
+    response = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"],
+        "name": "Invalid path",
+        "target_path": "https://example.com",
+        "expected_status": 200,
+    })
+    assert response.status_code == 422
+
+
+def test_update_and_delete_suite(client):
+    suite = client.post("/api/v1/suites", json={"name": "Old name"}).json()
+    updated = client.patch(f"/api/v1/suites/{suite['id']}", json={"name": "New name"})
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "New name"
+    deleted = client.delete(f"/api/v1/suites/{suite['id']}")
+    assert deleted.status_code == 204
+    assert client.get(f"/api/v1/suites/{suite['id']}").status_code == 404

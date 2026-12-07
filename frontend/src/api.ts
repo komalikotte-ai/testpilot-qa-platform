@@ -1,0 +1,34 @@
+import type { Suite, TestCase, TestRun } from "./types";
+
+const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...options.headers },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail || `Request failed (${response.status})`);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => request<{ status: string }>("/health"),
+  suites: () => request<Suite[]>("/api/v1/suites"),
+  createSuite: (data: { name: string; description: string }) =>
+    request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
+  deleteSuite: (id: number) =>
+    request<void>(`/api/v1/suites/${id}`, { method: "DELETE" }),
+  cases: (suiteId?: number) =>
+    request<TestCase[]>(`/api/v1/cases${suiteId ? `?suite_id=${suiteId}` : ""}`),
+  createCase: (data: { suite_id: number; name: string; description: string; target_path: string; expected_status: number }) =>
+    request<TestCase>("/api/v1/cases", { method: "POST", body: JSON.stringify(data) }),
+  deleteCase: (id: number) =>
+    request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),
+  runs: () => request<TestRun[]>("/api/v1/runs"),
+  execute: (suiteId: number, target_url: string) =>
+    request<TestRun>(`/api/v1/suites/${suiteId}/runs`, { method: "POST", body: JSON.stringify({ target_url }) }),
+};
