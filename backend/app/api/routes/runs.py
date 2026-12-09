@@ -93,7 +93,7 @@ def rerun_execution(run_id: int, db: Session = Depends(get_db)):
 
 
 
-@router.get("/runs/export.csv")
+@router.get("/runs/export/csv")
 def export_run_history_csv(db: Session = Depends(get_db)):
     records = db.scalars(
         select(TestRun).options(selectinload(TestRun.results)).order_by(TestRun.id.desc())
