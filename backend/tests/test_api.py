@@ -292,7 +292,7 @@ def test_export_run_history_csv_includes_headers_and_runs(client):
         json={"target_url": "https://example.com"},
     )
 
-    response = client.get("/api/v1/runs/export.csv")
+    response = client.get("/api/v1/runs/export/csv")
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
@@ -302,7 +302,7 @@ def test_export_run_history_csv_includes_headers_and_runs(client):
 
 
 def test_export_run_history_csv_returns_header_when_no_runs(client):
-    response = client.get("/api/v1/runs/export.csv")
+    response = client.get("/api/v1/runs/export/csv")
     assert response.status_code == 200
     assert len(response.text.splitlines()) == 1
 
