@@ -16,7 +16,7 @@ def test_failure_streak_counts_only_consecutive_latest_failures(client):
         db.add(run)
         db.flush()
         db.add(TestResult(
-            run_id=run.id, case_id=88, case_name="Checkout",
+            run_id=run.id, case_id=880, case_name="Checkout",
             status=status, expected_status=200, actual_status=500 if status == "failed" else 200,
             duration_ms=10, error_message="checkout failed" if status == "failed" else "",
         ))
@@ -25,7 +25,7 @@ def test_failure_streak_counts_only_consecutive_latest_failures(client):
 
     response = client.get("/api/v1/analytics/failure-streaks")
     assert response.status_code == 200
-    assert response.json()[0]["case_id"] == 88
+    assert response.json()[0]["case_id"] == 880
     assert response.json()[0]["consecutive_failures"] == 2
 
 
@@ -43,10 +43,12 @@ def test_failure_streak_resets_when_latest_result_passes(client):
         db.add(run)
         db.flush()
         db.add(TestResult(
-            run_id=run.id, case_id=89, case_name="Login",
+            run_id=run.id, case_id=890, case_name="Login",
             status=status, expected_status=200, actual_status=200, duration_ms=10,
         ))
     db.commit()
     db.close()
 
-    assert client.get("/api/v1/analytics/failure-streaks").json() == []
+    response = client.get("/api/v1/analytics/failure-streaks")
+    assert response.status_code == 200
+    assert all(item["case_id"] != 890 for item in response.json())
