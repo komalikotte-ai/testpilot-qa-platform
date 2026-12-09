@@ -138,6 +138,17 @@ class TestResult(Base):
     run: Mapped["TestRun"] = relationship(back_populates="results")
 
 
+class TestRunNote(Base):
+    __tablename__ = "test_run_notes"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("test_runs.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    author: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
 class TestAttempt(Base):
     __tablename__ = "test_attempts"
 

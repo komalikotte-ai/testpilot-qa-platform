@@ -104,6 +104,11 @@ class CaseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RunNoteCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+    author: str = Field(default="", max_length=80)
+
+
 class RunCreate(BaseModel):
     target_url: str = Field(min_length=8, max_length=2048)
 
