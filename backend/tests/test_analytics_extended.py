@@ -23,3 +23,9 @@ def test_case_duration_trends_average_samples(client):
 def test_execution_calendar_returns_requested_days(client):
     data=client.get("/api/v1/analytics/execution-calendar?days=7")
     assert data.status_code==200 and len(data.json())==7 and data.json()[0]["date"]
+
+
+def test_status_mismatch_report_returns_unexpected_code(client):
+    db=SessionLocal(); s=TestSuite(name="Mismatch"); db.add(s); db.flush(); run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed_with_failures",total=1,passed=0,failed=1); db.add(run); db.flush()
+    db.add(TestResult(run_id=run.id,case_id=9,case_name="Bad response",status="failed",expected_status=200,actual_status=503,duration_ms=1)); db.commit(); db.close()
+    data=client.get("/api/v1/analytics/status-mismatches").json(); assert len(data)==1 and data[0]["actual_status"]==503

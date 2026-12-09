@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.entities import TestSuite, TestCase, TestRun, TestResult
@@ -284,3 +284,11 @@ def execution_calendar(days:int=Query(default=30,ge=1,le=180),db:Session=Depends
     for item in daily.values():
         total=item["passed"]+item["failed"];item["pass_rate"]=round(item["passed"]/total*100,2) if total else 0
     return list(daily.values())
+
+
+@router.get("/status-mismatches")
+def status_mismatches(limit:int=Query(default=100,ge=1,le=500),suite_id:int|None=Query(default=None,ge=1),db:Session=Depends(get_db)):
+    q=select(TestResult,TestRun).join(TestRun,TestResult.run_id==TestRun.id).where(TestResult.status=="failed",or_(TestResult.actual_status.is_(None),TestResult.actual_status!=TestResult.expected_status))
+    if suite_id is not None:q=q.where(TestRun.suite_id==suite_id)
+    rows=db.execute(q.order_by(TestRun.started_at.desc()).limit(limit)).all()
+    return [{"run_id":run.id,"suite_id":run.suite_id,"case_id":r.case_id,"case_name":r.case_name,"expected_status":r.expected_status,"actual_status":r.actual_status,"started_at":run.started_at,"error_message":r.error_message} for r,run in rows]
