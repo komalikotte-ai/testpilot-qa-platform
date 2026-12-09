@@ -93,3 +93,6 @@ export interface FlakyCase { case_id:number; case_name:string; passed:number; fa
 
 
 export interface SlowCase { case_id:number; case_name:string; sample_count:number; average_duration_ms:number; maximum_duration_ms:number; }
+
+
+export interface StatusCodeMetric { actual_status:number|null; label:string; result_count:number; failed_count:number; share_percent:number; }

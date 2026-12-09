@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -18,6 +18,7 @@ export default function App() {
   const [failureHotspots, setFailureHotspots] = useState<FailureHotspot[]>([]);
   const [flakyCases, setFlakyCases] = useState<FlakyCase[]>([]);
   const [slowCases, setSlowCases] = useState<SlowCase[]>([]);
+  const [statusCodes, setStatusCodes] = useState<StatusCodeMetric[]>([]);
   const [selectedSuite, setSelectedSuite] = useState<number | "">("");
   const [suiteName, setSuiteName] = useState("");
   const [suiteSearch, setSuiteSearch] = useState("");
@@ -58,8 +59,8 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData, flakyData, slowData] = await Promise.all([
-        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(), api.flakyCases(), api.slowestCases(),
+      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData, flakyData, slowData, statusCodeData] = await Promise.all([
+        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(), api.flakyCases(), api.slowestCases(), api.statusCodeDistribution(),
       ]);
       setSuites(suiteData);
       setCases(caseData);
@@ -71,6 +72,7 @@ export default function App() {
       setFailureHotspots(hotspotData);
       setFlakyCases(flakyData);
       setSlowCases(slowData);
+      setStatusCodes(statusCodeData);
       setApiHealthy(health.status === "healthy");
       setSelectedSuite((current) => current || suiteData[0]?.id || "");
       setError("");
@@ -276,6 +278,9 @@ export default function App() {
               <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
               <Stat label="PASS RATE" value={Math.round(summary.pass_rate)} detail={`${summary.total_runs} recorded runs · percent`} icon="%" />
             </div>
+            <section className="panel"><PanelTitle title="HTTP response distribution" subtitle="Observed response codes across recorded test results" />
+              {statusCodes.length === 0 ? <Empty title="No response data yet" text="Response codes will appear after test runs are saved." /> : <div className="suite-list">{statusCodes.map((item) => <div className="suite-card" key={item.label}><div className="suite-info"><strong>HTTP {item.label}</strong><span>{item.failed_count} failed result(s)</span></div><strong>{item.result_count} · {item.share_percent}%</strong></div>)}</div>}
+            </section>
             <section className="panel"><PanelTitle title="Slowest test cases" subtitle="Average execution time across saved results (minimum two samples)" />
               {slowCases.length === 0 ? <Empty title="Not enough timing data" text="A case appears after at least two saved results." /> : <div className="suite-list">{slowCases.map((item) => <div className="suite-card" key={item.case_id}><div className="suite-info"><strong>{item.case_name}</strong><span>{item.sample_count} samples · max {item.maximum_duration_ms}ms</span></div><strong>{Math.round(item.average_duration_ms)}ms avg</strong></div>)}</div>}
             </section>
