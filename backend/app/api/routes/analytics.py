@@ -85,6 +85,67 @@ def execution_trend(
     return list(daily.values())
 
 
+@router.get("/failure-fingerprints")
+def failure_fingerprints(
+    limit: int = Query(default=20, ge=1, le=100),
+    minimum_occurrences: int = Query(default=2, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """Group repeated failure messages after normalizing volatile values."""
+    import hashlib
+    import re
+    from collections import defaultdict
+
+    rows = db.execute(
+        select(
+            TestResult.case_id,
+            TestResult.case_name,
+            TestResult.error_message,
+            TestRun.id.label("run_id"),
+            TestRun.started_at,
+        )
+        .join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestResult.status == "failed")
+        .order_by(TestRun.started_at.desc())
+    ).all()
+
+    groups = {}
+    for row in rows:
+        raw_message = (row.error_message or "Unspecified test failure").strip()
+        normalized = re.sub(r"https?://\S+", "<url>", raw_message, flags=re.IGNORECASE)
+        normalized = re.sub(r"\b[0-9a-f]{8}-[0-9a-f-]{27,}\b", "<id>", normalized, flags=re.IGNORECASE)
+        normalized = re.sub(r"\b\d+\b", "<n>", normalized)
+        normalized = re.sub(r"\s+", " ", normalized).strip().lower()
+        fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+        item = groups.setdefault(fingerprint, {
+            "fingerprint": fingerprint,
+            "normalized_message": normalized,
+            "sample_message": raw_message[:500],
+            "occurrences": 0,
+            "case_ids": set(),
+            "case_names": set(),
+            "run_ids": set(),
+            "last_seen_at": row.started_at,
+        })
+        item["occurrences"] += 1
+        item["case_ids"].add(row.case_id)
+        item["case_names"].add(row.case_name)
+        item["run_ids"].add(row.run_id)
+
+    results = []
+    for item in groups.values():
+        if item["occurrences"] < minimum_occurrences:
+            continue
+        results.append({
+            **{key: value for key, value in item.items() if key not in {"case_ids", "case_names", "run_ids"}},
+            "affected_cases": len(item["case_ids"]),
+            "affected_runs": len(item["run_ids"]),
+            "case_names": sorted(item["case_names"]),
+        })
+    results.sort(key=lambda item: (item["occurrences"], item["last_seen_at"]), reverse=True)
+    return results[:limit]
+
+
 @router.get("/failure-hotspots")
 def failure_hotspots(limit: int = Query(default=10, ge=1, le=50), db: Session = Depends(get_db)):
     rows = db.execute(
