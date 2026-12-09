@@ -187,3 +187,22 @@ def test_update_case_rejects_invalid_status_and_missing_case(client):
     }).json()
     assert client.patch(f"/api/v1/cases/{case['id']}", json={"expected_status": 99}).status_code == 422
     assert client.patch("/api/v1/cases/999", json={"name": "Unknown"}).status_code == 404
+
+
+
+def test_update_suite_changes_name_and_description(client):
+    suite = client.post("/api/v1/suites", json={
+        "name": "Original suite", "description": "Original description",
+    }).json()
+    response = client.patch(f"/api/v1/suites/{suite['id']}", json={
+        "name": "Updated suite", "description": "Updated description",
+    })
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated suite"
+    assert response.json()["description"] == "Updated description"
+
+
+def test_update_suite_rejects_invalid_name_and_missing_suite(client):
+    suite = client.post("/api/v1/suites", json={"name": "Valid suite"}).json()
+    assert client.patch(f"/api/v1/suites/{suite['id']}", json={"name": "x"}).status_code == 422
+    assert client.patch("/api/v1/suites/999", json={"name": "Missing"}).status_code == 404
