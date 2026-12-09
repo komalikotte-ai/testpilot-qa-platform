@@ -765,3 +765,24 @@ def test_selected_run_rejects_duplicate_case_ids(client):
         "case_ids": [1, 1], "target_url": "https://example.com",
     })
     assert response.status_code == 422
+
+
+def test_search_run_results_filters_by_status_and_case_name(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Result search suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=2, passed=1, failed=1)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=101, case_name="Login form", status="failed", expected_status=200, actual_status=500, duration_ms=90, error_message="Server error"),
+            TestResult(run_id=run.id, case_id=102, case_name="Homepage", status="passed", expected_status=200, actual_status=200, duration_ms=30, error_message=""),
+        ]); db.commit()
+    failed = client.get("/api/v1/runs/results/search?status=failed&case_contains=login")
+    assert failed.status_code == 200 and len(failed.json()) == 1
+    assert failed.json()[0]["case_name"] == "Login form"
+    assert client.get("/api/v1/runs/results/search?case_contains=missing").json() == []
+
+
+def test_search_run_results_validates_status_filter(client):
+    assert client.get("/api/v1/runs/results/search?status=skipped").status_code == 422
