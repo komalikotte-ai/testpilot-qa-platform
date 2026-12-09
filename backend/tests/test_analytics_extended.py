@@ -8,5 +8,5 @@ def test_regression_endpoint_detects_pass_to_fail(client):
     c=TestCase(suite_id=s.id,name="Home",target_path="/"); db.add(c); db.flush()
     old=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=1,passed=1,failed=0)
     new=TestRun(suite_id=s.id,target_url="https://example.com",status="completed_with_failures",total=1,passed=0,failed=1); db.add_all([old,new]); db.flush()
-    db.add_all([TestResult(run_id=old.id,case_id=c.id,case_name=c.name,status="passed",expected_status=200,duration_ms=5),TestResult(run_id=new.id,case_id=c.id,case_name=c.name,status="failed",expected_status=200,actual_status=500,duration_ms=6,error_message="500")]); db.commit(); db.close()
-    r=client.get("/api/v1/analytics/regressions"); assert r.status_code==200 and r.json()[0]["case_id"]==c.id
+    db.add_all([TestResult(run_id=old.id,case_id=c.id,case_name=c.name,status="passed",expected_status=200,duration_ms=5),TestResult(run_id=new.id,case_id=c.id,case_name=c.name,status="failed",expected_status=200,actual_status=500,duration_ms=6,error_message="500")]); case_id=c.id; db.commit(); db.close()
+    r=client.get("/api/v1/analytics/regressions"); assert r.status_code==200 and r.json()[0]["case_id"]==case_id
