@@ -335,3 +335,19 @@ def endpoint_reliability(limit:int=Query(default=50,ge=1,le=200),db:Session=Depe
     output=list(grouped.values())
     for item in output:item["pass_rate"]=round(item["passed"]/item["checks"]*100,2) if item["checks"] else 0
     return sorted(output,key=lambda x:(x["checks"],x["pass_rate"]),reverse=True)[:limit]
+
+
+@router.get("/run-integrity")
+def run_integrity(limit:int=Query(default=100,ge=1,le=500),db:Session=Depends(get_db)):
+    runs=db.scalars(select(TestRun).order_by(TestRun.started_at.desc(),TestRun.id.desc()).limit(limit)).all(); output=[]
+    for run in runs:
+        total=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.run_id==run.id)) or 0
+        passed=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.run_id==run.id,TestResult.status=="passed")) or 0
+        failed=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.run_id==run.id,TestResult.status=="failed")) or 0
+        issues=[]
+        if run.total!=total:issues.append("total_count_mismatch")
+        if run.passed!=passed:issues.append("passed_count_mismatch")
+        if run.failed!=failed:issues.append("failed_count_mismatch")
+        if run.total!=run.passed+run.failed:issues.append("summary_total_mismatch")
+        output.append({"run_id":run.id,"stored_total":run.total,"actual_total":total,"stored_passed":run.passed,"actual_passed":passed,"stored_failed":run.failed,"actual_failed":failed,"integrity_ok":not issues,"issues":issues})
+    return output

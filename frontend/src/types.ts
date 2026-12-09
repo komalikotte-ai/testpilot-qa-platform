@@ -125,3 +125,5 @@ export interface SlowExecution { run_id:number; suite_id:number; case_id:number;
 export interface RecentFailures { total:number; limit:number; offset:number; items:SearchResult[]; }
 
 export interface EndpointReliability { target_path:string; checks:number; passed:number; failed:number; pass_rate:number; }
+
+export interface RunIntegrity { run_id:number; stored_total:number; actual_total:number; stored_passed:number; actual_passed:number; stored_failed:number; actual_failed:number; integrity_ok:boolean; issues:string[]; }
