@@ -44,7 +44,7 @@ export const api = {
   bulkDeleteCases: (ids: number[]) =>
     request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
   compareRuns: (first: number, second: number) => request<RunComparison>(`/api/v1/runs/compare?first_run_id=${first}&second_run_id=${second}`),
-  runs: (targetContains?: string) => request<TestRun[]>(`/api/v1/runs${targetContains ? `?target_contains=${encodeURIComponent(targetContains)}` : ""}`),
+  runs: (limit = 50, offset = 0) => request<TestRun[]>(`/api/v1/runs?limit=${limit}&offset=${offset}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
   rerunFailed: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun-failed`, { method: "POST" }),
   deleteRun: (runId: number) => request<void>(`/api/v1/runs/${runId}`, { method: "DELETE" }),
