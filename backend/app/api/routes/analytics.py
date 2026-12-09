@@ -547,3 +547,52 @@ def compare_execution_periods(
             "pass_rate_percentage_points": round(current["pass_rate"] - previous["pass_rate"], 2),
         },
     }
+
+
+@router.get("/suite-execution-trends")
+def suite_execution_trends(
+    days: int = Query(default=14, ge=1, le=90),
+    suite_limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Return zero-filled daily run and outcome trends for each suite."""
+    from collections import defaultdict
+    from datetime import date, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=days - 1)
+    suites = db.scalars(
+        select(TestSuite).order_by(TestSuite.name.asc()).limit(suite_limit)
+    ).all()
+    runs = db.scalars(
+        select(TestRun)
+        .where(TestRun.started_at >= datetime.combine(start_day, datetime.min.time(), tzinfo=timezone.utc))
+        .order_by(TestRun.started_at.asc())
+    ).all()
+
+    by_suite_day = defaultdict(list)
+    for run in runs:
+        by_suite_day[(run.suite_id, run.started_at.date())].append(run)
+
+    response = []
+    for suite in suites:
+        points = []
+        for offset in range(days):
+            day = start_day + timedelta(days=offset)
+            day_runs = by_suite_day[(suite.id, day)]
+            passed = sum(run.passed for run in day_runs)
+            failed = sum(run.failed for run in day_runs)
+            checks = passed + failed
+            points.append({
+                "date": day.isoformat(),
+                "runs": len(day_runs),
+                "passed_checks": passed,
+                "failed_checks": failed,
+                "pass_rate": round(passed / checks * 100, 2) if checks else 0,
+            })
+        response.append({
+            "suite_id": suite.id,
+            "suite_name": suite.name,
+            "points": points,
+        })
+    return response
