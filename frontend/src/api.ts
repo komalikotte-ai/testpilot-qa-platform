@@ -1,4 +1,4 @@
-import type { Suite, TestCase, TestRun } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -17,20 +17,31 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
+  dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
   suites: () => request<Suite[]>("/api/v1/suites"),
   createSuite: (data: { name: string; description: string }) =>
     request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
+  updateSuite: (id: number, data: { name?: string; description?: string }) =>
+    request<Suite>(`/api/v1/suites/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  duplicateSuite: (id: number) =>
+    request<Suite>(`/api/v1/suites/${id}/duplicate`, { method: "POST" }),
   deleteSuite: (id: number) =>
     request<void>(`/api/v1/suites/${id}`, { method: "DELETE" }),
   cases: (suiteId?: number) =>
     request<TestCase[]>(`/api/v1/cases${suiteId ? `?suite_id=${suiteId}` : ""}`),
   createCase: (data: { suite_id: number; name: string; description: string; target_path: string; expected_status: number }) =>
     request<TestCase>("/api/v1/cases", { method: "POST", body: JSON.stringify(data) }),
+  bulkCreateCases: (cases: Array<{ suite_id: number; name: string; description?: string; target_path: string; expected_status: number }>) =>
+    request<TestCase[]>("/api/v1/cases/bulk", { method: "POST", body: JSON.stringify({ cases }) }),
   updateCase: (id: number, data: Partial<Pick<TestCase, "name" | "description" | "target_path" | "expected_status">>) =>
     request<TestCase>(`/api/v1/cases/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCase: (id: number) =>
     request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),
+  bulkDeleteCases: (ids: number[]) =>
+    request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
   runs: () => request<TestRun[]>("/api/v1/runs"),
+  rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
+  deleteRun: (runId: number) => request<void>(`/api/v1/runs/${runId}`, { method: "DELETE" }),
   execute: (suiteId: number, target_url: string) =>
     request<TestRun>(`/api/v1/suites/${suiteId}/runs`, { method: "POST", body: JSON.stringify({ target_url }) }),
 };

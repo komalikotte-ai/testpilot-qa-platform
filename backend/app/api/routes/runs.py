@@ -1,4 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+import csv
+from io import StringIO
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
@@ -36,15 +39,16 @@ def execute_suite(suite_id: int, payload: RunCreate, db: Session = Depends(get_d
 def list_runs(
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of runs to return."),
     offset: int = Query(default=0, ge=0, description="Number of runs to skip."),
+    suite_id: int | None = Query(default=None, ge=1),
+    run_status: str | None = Query(default=None, pattern="^(running|completed|completed_with_failures)$"),
     db: Session = Depends(get_db),
 ):
-    query = (
-        select(TestRun)
-        .options(selectinload(TestRun.results))
-        .order_by(TestRun.id.desc())
-        .limit(limit)
-        .offset(offset)
-    )
+    query = select(TestRun).options(selectinload(TestRun.results))
+    if suite_id is not None:
+        query = query.where(TestRun.suite_id == suite_id)
+    if run_status is not None:
+        query = query.where(TestRun.status == run_status)
+    query = query.order_by(TestRun.id.desc()).limit(limit).offset(offset)
     return db.scalars(query).all()
 
 
@@ -54,3 +58,80 @@ def get_run(run_id: int, db: Session = Depends(get_db)):
     if not run:
         raise HTTPException(404, "Test run not found")
     return run
+
+
+
+@router.post("/runs/{run_id}/rerun", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+def rerun_execution(run_id: int, db: Session = Depends(get_db)):
+    previous = db.get(TestRun, run_id)
+    if not previous:
+        raise HTTPException(404, "Test run not found")
+    suite = db.get(TestSuite, previous.suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    cases = db.scalars(
+        select(TestCase).where(TestCase.suite_id == suite.id).order_by(TestCase.id)
+    ).all()
+    new_run = TestRun(
+        suite_id=suite.id,
+        target_url=previous.target_url,
+        status="running",
+        total=len(cases),
+    )
+    db.add(new_run)
+    db.flush()
+    results = [execute_case(case, previous.target_url) for case in cases]
+    new_run.passed = sum(1 for result in results if result["status"] == "passed")
+    new_run.failed = len(results) - new_run.passed
+    new_run.status = "completed" if new_run.failed == 0 else "completed_with_failures"
+    for result in results:
+        db.add(TestResult(run_id=new_run.id, **result))
+    db.commit()
+    return db.scalar(
+        select(TestRun).where(TestRun.id == new_run.id).options(selectinload(TestRun.results))
+    )
+
+
+
+@router.get("/runs/export/csv")
+def export_run_history_csv(db: Session = Depends(get_db)):
+    records = db.scalars(
+        select(TestRun).options(selectinload(TestRun.results)).order_by(TestRun.id.desc())
+    ).all()
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "run_id", "suite_id", "target_url", "status", "total",
+        "passed", "failed", "started_at", "case_id", "case_name",
+        "case_status", "expected_status", "actual_status", "duration_ms", "error_message",
+    ])
+    for run in records:
+        if not run.results:
+            writer.writerow([
+                run.id, run.suite_id, run.target_url, run.status, run.total,
+                run.passed, run.failed, run.started_at.isoformat(), "", "", "", "", "", "", "",
+            ])
+            continue
+        for result in run.results:
+            writer.writerow([
+                run.id, run.suite_id, run.target_url, run.status, run.total,
+                run.passed, run.failed, run.started_at.isoformat(), result.case_id,
+                result.case_name, result.status, result.expected_status,
+                result.actual_status if result.actual_status is not None else "",
+                result.duration_ms, result.error_message,
+            ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="testpilot-run-history.csv"'},
+    )
+
+
+@router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_run(run_id: int, db: Session = Depends(get_db)):
+    run = db.get(TestRun, run_id)
+    if not run:
+        raise HTTPException(404, "Test run not found")
+    db.delete(run)
+    db.commit()

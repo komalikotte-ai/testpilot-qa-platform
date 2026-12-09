@@ -35,3 +35,13 @@ export interface TestRun {
   started_at: string;
   results: Result[];
 }
+
+
+export interface DashboardSummary {
+  total_suites: number;
+  total_cases: number;
+  total_runs: number;
+  passed_checks: number;
+  failed_checks: number;
+  pass_rate: number;
+}

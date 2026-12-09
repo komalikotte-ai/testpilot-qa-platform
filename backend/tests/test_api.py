@@ -187,3 +187,241 @@ def test_update_case_rejects_invalid_status_and_missing_case(client):
     }).json()
     assert client.patch(f"/api/v1/cases/{case['id']}", json={"expected_status": 99}).status_code == 422
     assert client.patch("/api/v1/cases/999", json={"name": "Unknown"}).status_code == 404
+
+
+
+def test_update_suite_changes_name_and_description(client):
+    suite = client.post("/api/v1/suites", json={
+        "name": "Original suite", "description": "Original description",
+    }).json()
+    response = client.patch(f"/api/v1/suites/{suite['id']}", json={
+        "name": "Updated suite", "description": "Updated description",
+    })
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated suite"
+    assert response.json()["description"] == "Updated description"
+
+
+def test_update_suite_rejects_invalid_name_and_missing_suite(client):
+    suite = client.post("/api/v1/suites", json={"name": "Valid suite"}).json()
+    assert client.patch(f"/api/v1/suites/{suite['id']}", json={"name": "x"}).status_code == 422
+    assert client.patch("/api/v1/suites/999", json={"name": "Missing"}).status_code == 404
+
+
+
+def test_duplicate_suite_copies_case_definitions_without_copying_runs(client):
+    suite = client.post("/api/v1/suites", json={
+        "name": "Checkout", "description": "Checkout regression checks",
+    }).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Cart loads", "description": "Cart screen",
+        "target_path": "/cart", "expected_status": 200,
+    })
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Payment submits", "target_path": "/pay",
+        "expected_status": 201,
+    })
+
+    response = client.post(f"/api/v1/suites/{suite['id']}/duplicate")
+    assert response.status_code == 201
+    duplicate = response.json()
+    assert duplicate["name"] == "Checkout (copy)"
+    assert duplicate["description"] == "Checkout regression checks"
+    assert duplicate["case_count"] == 2
+
+    copied_cases = client.get(f"/api/v1/cases?suite_id={duplicate['id']}")
+    assert [case["name"] for case in copied_cases.json()] == ["Payment submits", "Cart loads"]
+    assert client.get("/api/v1/runs").json() == []
+
+
+def test_duplicate_suite_returns_not_found_for_unknown_suite(client):
+    assert client.post("/api/v1/suites/999/duplicate").status_code == 404
+
+
+
+def test_run_history_filters_by_suite_and_status(client):
+    first = client.post("/api/v1/suites", json={"name": "First run suite"}).json()
+    second = client.post("/api/v1/suites", json={"name": "Second run suite"}).json()
+    for suite_id in (first["id"], second["id"]):
+        response = client.post(f"/api/v1/suites/{suite_id}/runs", json={"target_url": "https://example.com"})
+        assert response.status_code == 201
+
+    by_suite = client.get(f"/api/v1/runs?suite_id={first['id']}")
+    by_status = client.get("/api/v1/runs?run_status=completed")
+    combined = client.get(f"/api/v1/runs?suite_id={second['id']}&run_status=completed&limit=1")
+
+    assert len(by_suite.json()) == 1
+    assert by_suite.json()[0]["suite_id"] == first["id"]
+    assert len(by_status.json()) == 2
+    assert len(combined.json()) == 1
+    assert combined.json()[0]["suite_id"] == second["id"]
+
+
+def test_run_history_rejects_unknown_status_filter(client):
+    assert client.get("/api/v1/runs?run_status=unknown").status_code == 422
+
+
+
+def test_rerun_creates_a_new_execution_for_the_same_suite_and_target(client):
+    suite = client.post("/api/v1/suites", json={"name": "Rerunnable suite"}).json()
+    original = client.post(
+        f"/api/v1/suites/{suite['id']}/runs",
+        json={"target_url": "https://example.com"},
+    ).json()
+
+    response = client.post(f"/api/v1/runs/{original['id']}/rerun")
+
+    assert response.status_code == 201
+    rerun = response.json()
+    assert rerun["id"] != original["id"]
+    assert rerun["suite_id"] == original["suite_id"]
+    assert rerun["target_url"] == original["target_url"]
+    assert rerun["total"] == 0
+    assert client.get("/api/v1/runs").json()[0]["id"] == rerun["id"]
+
+
+def test_rerun_returns_not_found_for_unknown_run(client):
+    assert client.post("/api/v1/runs/999/rerun").status_code == 404
+
+
+
+def test_export_run_history_csv_includes_headers_and_runs(client):
+    suite = client.post("/api/v1/suites", json={"name": "CSV export suite"}).json()
+    client.post(
+        f"/api/v1/suites/{suite['id']}/runs",
+        json={"target_url": "https://example.com"},
+    )
+
+    response = client.get("/api/v1/runs/export/csv")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert 'filename="testpilot-run-history.csv"' in response.headers["content-disposition"]
+    assert "run_id,suite_id,target_url,status,total,passed,failed,started_at" in response.text
+    assert "https://example.com" in response.text
+
+
+def test_export_run_history_csv_returns_header_when_no_runs(client):
+    response = client.get("/api/v1/runs/export/csv")
+    assert response.status_code == 200
+    assert len(response.text.splitlines()) == 1
+
+
+
+def test_dashboard_summary_aggregates_all_workspace_records(client):
+    first = client.post("/api/v1/suites", json={"name": "Analytics suite one"}).json()
+    second = client.post("/api/v1/suites", json={"name": "Analytics suite two"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": first["id"], "name": "Case one", "target_path": "/", "expected_status": 200,
+    })
+    client.post("/api/v1/cases", json={
+        "suite_id": second["id"], "name": "Case two", "target_path": "/", "expected_status": 200,
+    })
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=first["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0),
+            TestRun(suite_id=second["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1),
+        ])
+        db.commit()
+
+    response = client.get("/api/v1/analytics/summary")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_suites"] == 2
+    assert data["total_cases"] == 2
+    assert data["total_runs"] == 2
+    assert data["passed_checks"] == 1
+    assert data["failed_checks"] == 1
+    assert data["pass_rate"] == 50
+
+
+def test_dashboard_summary_handles_empty_workspace(client):
+    response = client.get("/api/v1/analytics/summary")
+    assert response.status_code == 200
+    assert response.json() == {
+        "total_suites": 0, "total_cases": 0, "total_runs": 0,
+        "passed_checks": 0, "failed_checks": 0, "pass_rate": 0,
+    }
+
+
+
+def test_bulk_create_cases_imports_multiple_cases(client):
+    suite = client.post("/api/v1/suites", json={"name": "Bulk import suite"}).json()
+    response = client.post("/api/v1/cases/bulk", json={"cases": [
+        {"suite_id": suite["id"], "name": "Home page", "target_path": "/", "expected_status": 200},
+        {"suite_id": suite["id"], "name": "Login page", "target_path": "/login", "expected_status": 200},
+    ]})
+    assert response.status_code == 201
+    assert len(response.json()) == 2
+    assert len(client.get(f"/api/v1/cases?suite_id={suite['id']}").json()) == 2
+
+
+def test_bulk_create_cases_is_atomic_when_suite_is_missing(client):
+    suite = client.post("/api/v1/suites", json={"name": "Atomic import suite"}).json()
+    response = client.post("/api/v1/cases/bulk", json={"cases": [
+        {"suite_id": suite["id"], "name": "Valid case", "target_path": "/", "expected_status": 200},
+        {"suite_id": 999, "name": "Invalid suite case", "target_path": "/missing", "expected_status": 404},
+    ]})
+    assert response.status_code == 404
+    assert client.get(f"/api/v1/cases?suite_id={suite['id']}").json() == []
+
+
+def test_bulk_create_cases_rejects_empty_or_oversized_payload(client):
+    assert client.post("/api/v1/cases/bulk", json={"cases": []}).status_code == 422
+    assert client.post("/api/v1/cases/bulk", json={"cases": [
+        {"suite_id": 1, "name": f"Case {index}", "target_path": "/", "expected_status": 200}
+        for index in range(101)
+    ]}).status_code == 422
+
+
+
+def test_bulk_delete_cases_removes_selected_records(client):
+    suite = client.post("/api/v1/suites", json={"name": "Bulk delete suite"}).json()
+    ids = []
+    for name in ("Delete one", "Keep this", "Delete two"):
+        case = client.post("/api/v1/cases", json={
+            "suite_id": suite["id"], "name": name, "target_path": "/", "expected_status": 200,
+        }).json()
+        ids.append(case["id"])
+
+    response = client.post("/api/v1/cases/bulk-delete", json={"ids": [ids[0], ids[2]]})
+
+    assert response.status_code == 200
+    assert response.json()["deleted_count"] == 2
+    remaining = client.get(f"/api/v1/cases?suite_id={suite['id']}").json()
+    assert [case["name"] for case in remaining] == ["Keep this"]
+
+
+def test_bulk_delete_cases_is_atomic_for_missing_ids(client):
+    suite = client.post("/api/v1/suites", json={"name": "Atomic delete suite"}).json()
+    case = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Keep me", "target_path": "/", "expected_status": 200,
+    }).json()
+    response = client.post("/api/v1/cases/bulk-delete", json={"ids": [case["id"], 999]})
+    assert response.status_code == 404
+    assert len(client.get(f"/api/v1/cases?suite_id={suite['id']}").json()) == 1
+
+
+def test_bulk_delete_cases_rejects_empty_duplicate_and_oversized_ids(client):
+    assert client.post("/api/v1/cases/bulk-delete", json={"ids": []}).status_code == 422
+    assert client.post("/api/v1/cases/bulk-delete", json={"ids": [1, 1]}).status_code == 422
+    assert client.post("/api/v1/cases/bulk-delete", json={"ids": list(range(1, 102))}).status_code == 422
+
+
+def test_delete_run_removes_run_and_saved_results(client):
+    suite = client.post("/api/v1/suites", json={"name": "Run deletion suite"}).json()
+    run = client.post(
+        f"/api/v1/suites/{suite['id']}/runs",
+        json={"target_url": "https://example.com"},
+    ).json()
+    response = client.delete(f"/api/v1/runs/{run['id']}")
+    assert response.status_code == 204
+    assert client.get(f"/api/v1/runs/{run['id']}").status_code == 404
+    assert client.get("/api/v1/runs").json() == []
+
+
+def test_delete_run_returns_not_found_for_unknown_id(client):
+    assert client.delete("/api/v1/runs/999").status_code == 404

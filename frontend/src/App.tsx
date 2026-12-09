@@ -1,7 +1,7 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -10,15 +10,22 @@ export default function App() {
   const [suites, setSuites] = useState<Suite[]>([]);
   const [cases, setCases] = useState<TestCase[]>([]);
   const [runs, setRuns] = useState<TestRun[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary>({ total_suites: 0, total_cases: 0, total_runs: 0, passed_checks: 0, failed_checks: 0, pass_rate: 0 });
   const [selectedSuite, setSelectedSuite] = useState<number | "">("");
   const [suiteName, setSuiteName] = useState("");
   const [suiteDescription, setSuiteDescription] = useState("");
+  const [editingSuiteId, setEditingSuiteId] = useState<number | null>(null);
+  const [editSuiteName, setEditSuiteName] = useState("");
+  const [editSuiteDescription, setEditSuiteDescription] = useState("");
   const [caseName, setCaseName] = useState("");
   const [caseDescription, setCaseDescription] = useState("");
   const [casePath, setCasePath] = useState("/");
   const [expectedStatus, setExpectedStatus] = useState(200);
   const [caseSearch, setCaseSearch] = useState("");
   const [caseStatusFilter, setCaseStatusFilter] = useState("all");
+  const [selectedCaseIds, setSelectedCaseIds] = useState<number[]>([]);
+  const [runSuiteFilter, setRunSuiteFilter] = useState("all");
+  const [runStatusFilter, setRunStatusFilter] = useState("all");
   const [editingCaseId, setEditingCaseId] = useState<number | null>(null);
   const [editCaseName, setEditCaseName] = useState("");
   const [editCaseDescription, setEditCaseDescription] = useState("");
@@ -32,12 +39,13 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [suiteData, caseData, runData, health] = await Promise.all([
-        api.suites(), api.cases(), api.runs(), api.health(),
+      const [suiteData, caseData, runData, health, summaryData] = await Promise.all([
+        api.suites(), api.cases(), api.runs(), api.health(), api.dashboardSummary(),
       ]);
       setSuites(suiteData);
       setCases(caseData);
       setRuns(runData);
+      setSummary(summaryData);
       setApiHealthy(health.status === "healthy");
       setSelectedSuite((current) => current || suiteData[0]?.id || "");
       setError("");
@@ -74,6 +82,19 @@ export default function App() {
     setSuiteName(""); setSuiteDescription("");
   }
 
+  function startSuiteEdit(suite: Suite) {
+    setEditingSuiteId(suite.id);
+    setEditSuiteName(suite.name);
+    setEditSuiteDescription(suite.description);
+  }
+
+  function saveSuiteEdit(event: FormEvent) {
+    event.preventDefault();
+    if (editingSuiteId === null) return;
+    void perform(() => api.updateSuite(editingSuiteId, { name: editSuiteName, description: editSuiteDescription }), "Test suite updated.");
+    setEditingSuiteId(null);
+  }
+
   function createCase(event: FormEvent) {
     event.preventDefault();
     if (!selectedSuite || !caseName.trim()) return;
@@ -82,6 +103,42 @@ export default function App() {
       target_path: casePath, expected_status: expectedStatus,
     }), "Test case created.");
     setCaseName(""); setCaseDescription("");
+  }
+
+  async function importCases(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 100) {
+        throw new Error("Choose a JSON array containing 1 to 100 test cases.");
+      }
+      const payload = parsed.map((item) => {
+        if (!item || typeof item !== "object") throw new Error("Each test case must be a JSON object.");
+        const record = item as Record<string, unknown>;
+        if (typeof record.name !== "string" || typeof record.target_path !== "string" || typeof record.expected_status !== "number") {
+          throw new Error("Each case needs name, target_path, and expected_status fields.");
+        }
+        return { suite_id: Number(record.suite_id || selectedSuite), name: record.name, description: typeof record.description === "string" ? record.description : "", target_path: record.target_path, expected_status: record.expected_status };
+      });
+      if (payload.some((item) => !Number.isInteger(item.suite_id) || item.suite_id < 1)) throw new Error("Select a suite or include a valid suite_id in every case.");
+      await perform(() => api.bulkCreateCases(payload), `${payload.length} test case(s) imported.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to import JSON file.");
+    }
+  }
+
+  function toggleCaseSelection(id: number, checked: boolean) {
+    setSelectedCaseIds((current) => checked ? [...new Set([...current, id])] : current.filter((item) => item !== id));
+  }
+
+  function deleteSelectedCases() {
+    if (selectedCaseIds.length === 0) return;
+    if (!confirm(`Delete ${selectedCaseIds.length} selected test case(s)? This cannot be undone.`)) return;
+    const ids = [...selectedCaseIds];
+    void perform(() => api.bulkDeleteCases(ids), `${ids.length} test case(s) deleted.`);
+    setSelectedCaseIds([]);
   }
 
   function startCaseEdit(item: TestCase) {
@@ -109,8 +166,14 @@ export default function App() {
     setTab("runs");
   }
 
-  const totalPassed = runs.reduce((sum, run) => sum + run.passed, 0);
-  const totalFailed = runs.reduce((sum, run) => sum + run.failed, 0);
+  const visibleRuns = useMemo(() => runs.filter((run) => {
+    const matchesSuite = runSuiteFilter === "all" || run.suite_id === Number(runSuiteFilter);
+    const matchesStatus = runStatusFilter === "all" || (runStatusFilter === "failed" ? run.failed > 0 : run.status === runStatusFilter);
+    return matchesSuite && matchesStatus;
+  }), [runs, runSuiteFilter, runStatusFilter]);
+
+  const totalPassed = summary.passed_checks;
+  const totalFailed = summary.failed_checks;
 
   return (
     <div className="app-shell">
@@ -139,10 +202,11 @@ export default function App() {
 
           {tab === "overview" && <>
             <div className="stats-grid">
-              <Stat label="TEST SUITES" value={suites.length} detail="Configured collections" icon="▤" />
-              <Stat label="TEST CASES" value={cases.length} detail="Available checks" icon="☷" />
+              <Stat label="TEST SUITES" value={summary.total_suites} detail="Configured collections" icon="▤" />
+              <Stat label="TEST CASES" value={summary.total_cases} detail="Available checks" icon="☷" />
               <Stat label="PASSED CHECKS" value={totalPassed} detail="Across recorded runs" icon="✓" />
               <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
+              <Stat label="PASS RATE" value={Math.round(summary.pass_rate)} detail={`${summary.total_runs} recorded runs · percent`} icon="%" />
             </div>
             <div className="content-grid">
               <section className="panel"><PanelTitle title="Quick execution" subtitle="Run a suite against an authorized target." />
@@ -166,7 +230,7 @@ export default function App() {
               <form onSubmit={createSuite}><div className="field"><label>SUITE NAME</label><input value={suiteName} onChange={(e) => setSuiteName(e.target.value)} placeholder="e.g. Checkout flow" required minLength={2} /></div><div className="field"><label>DESCRIPTION</label><textarea value={suiteDescription} onChange={(e) => setSuiteDescription(e.target.value)} placeholder="What does this suite validate?" rows={4} /></div><button className="primary-btn" disabled={busy}>Create suite</button></form>
             </section>
             <section className="panel"><PanelTitle title="All test suites" subtitle={`${suites.length} suite(s) configured`} />
-              {suites.length === 0 ? <Empty title="Nothing here yet" text="Create a suite using the form." /> : <div className="suite-list">{suites.map((suite) => <div className="suite-card" key={suite.id}><div className="suite-symbol">▤</div><div className="suite-info"><strong>{suite.name}</strong><span>{suite.description || "No description"} · {suite.case_count} cases</span></div><button className="small-btn" onClick={() => { setSelectedSuite(suite.id); setTab("cases"); }}>Open</button><button className="icon-btn danger" title="Delete suite" onClick={() => { if (confirm("Delete this suite and its cases/runs?")) void perform(() => api.deleteSuite(suite.id), "Suite deleted."); }}>×</button></div>)}</div>}
+              {suites.length === 0 ? <Empty title="Nothing here yet" text="Create a suite using the form." /> : <div className="suite-list">{suites.map((suite) => <div className="suite-card suite-card-editable" key={suite.id}><div className="suite-symbol">▤</div>{editingSuiteId === suite.id ? <form className="suite-edit-form" onSubmit={saveSuiteEdit}><input aria-label="Suite name" value={editSuiteName} onChange={(e) => setEditSuiteName(e.target.value)} required minLength={2} /><textarea aria-label="Suite description" value={editSuiteDescription} onChange={(e) => setEditSuiteDescription(e.target.value)} rows={2} /><div className="suite-edit-actions"><button className="small-btn" type="submit" disabled={busy}>Save</button><button className="small-btn muted" type="button" onClick={() => setEditingSuiteId(null)}>Cancel</button></div></form> : <><div className="suite-info"><strong>{suite.name}</strong><span>{suite.description || "No description"} · {suite.case_count} cases</span></div><button className="small-btn" onClick={() => startSuiteEdit(suite)}>Edit</button><button className="small-btn" onClick={() => void perform(() => api.duplicateSuite(suite.id), "Suite duplicated with its test cases.")}>Duplicate</button><button className="small-btn" onClick={() => { setSelectedSuite(suite.id); setTab("cases"); }}>Open</button><button className="icon-btn danger" title="Delete suite" onClick={() => { if (confirm("Delete this suite and its cases/runs?")) void perform(() => api.deleteSuite(suite.id), "Suite deleted."); }}>×</button></>}</div>)}</div>}
             </section>
           </div>}
 
@@ -174,14 +238,15 @@ export default function App() {
             <section className="panel"><PanelTitle title="Add a test case" subtitle="Define an HTTP response smoke check." />
               <form onSubmit={createCase}><div className="field"><label>TEST SUITE</label><select value={selectedSuite} onChange={(e) => setSelectedSuite(e.target.value ? Number(e.target.value) : "")} required><option value="">Select suite</option>{suites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div><div className="field"><label>CASE NAME</label><input value={caseName} onChange={(e) => setCaseName(e.target.value)} placeholder="Homepage returns successfully" required minLength={2} /></div><div className="field"><label>DESCRIPTION</label><textarea value={caseDescription} onChange={(e) => setCaseDescription(e.target.value)} rows={3} placeholder="Describe what is being checked" /></div><div className="field"><label>URL PATH</label><input value={casePath} onChange={(e) => setCasePath(e.target.value)} placeholder="/" required /></div><div className="field"><label>EXPECTED HTTP STATUS</label><input type="number" min={100} max={599} value={expectedStatus} onChange={(e) => setExpectedStatus(Number(e.target.value))} /></div><button className="primary-btn" disabled={busy || !selectedSuite}>Add test case</button></form>
             </section>
-            <section className="panel"><PanelTitle title="Test cases" subtitle={selectedSuite ? `${visibleCases.length} of ${selectedCases.length} case(s) shown` : "Select a suite to view cases"} />
+            <section className="panel"><PanelTitle title="Test cases" subtitle={selectedSuite ? `${visibleCases.length} of ${selectedCases.length} case(s) shown` : "Select a suite to view cases"} action={<div className="case-panel-actions">{selectedCaseIds.length > 0 && <button className="bulk-delete-btn" onClick={deleteSelectedCases} disabled={busy}>Delete selected ({selectedCaseIds.length})</button>}<label className="import-btn">↑ Import JSON<input type="file" accept=".json,application/json" onChange={importCases} disabled={busy} /></label></div>} />
               {selectedCases.length > 0 && <div className="case-filters"><input aria-label="Search test cases" placeholder="Search name, description, or path…" value={caseSearch} onChange={(e) => setCaseSearch(e.target.value)} /><select aria-label="Filter by expected status" value={caseStatusFilter} onChange={(e) => setCaseStatusFilter(e.target.value)}><option value="all">All expected statuses</option><option value="200">HTTP 200</option><option value="201">HTTP 201</option><option value="204">HTTP 204</option><option value="301">HTTP 301</option><option value="400">HTTP 400</option><option value="401">HTTP 401</option><option value="403">HTTP 403</option><option value="404">HTTP 404</option><option value="500">HTTP 500</option></select></div>}
-              {selectedCases.length === 0 ? <Empty title="No test cases" text="Add a case to the selected suite." /> : visibleCases.length === 0 ? <Empty title="No matching cases" text="Change the search term or expected status filter." /> : <div className="case-list">{visibleCases.map((item) => <div className="case-row case-row-editable" key={item.id}><div className="case-check">✓</div>{editingCaseId === item.id ? <form className="case-edit-form" onSubmit={saveCaseEdit}><input aria-label="Case name" value={editCaseName} onChange={(e) => setEditCaseName(e.target.value)} required minLength={2} /><input aria-label="Case description" value={editCaseDescription} onChange={(e) => setEditCaseDescription(e.target.value)} placeholder="Description" /><div className="case-edit-fields"><input aria-label="Target path" value={editCasePath} onChange={(e) => setEditCasePath(e.target.value)} required /><input aria-label="Expected HTTP status" type="number" min={100} max={599} value={editExpectedStatus} onChange={(e) => setEditExpectedStatus(Number(e.target.value))} /></div><div className="case-edit-actions"><button className="small-btn" type="submit" disabled={busy}>Save</button><button className="small-btn muted" type="button" onClick={() => setEditingCaseId(null)}>Cancel</button></div></form> : <><div className="case-info"><strong>{item.name}</strong><span>{item.target_path} · expects HTTP {item.expected_status}</span></div><button className="small-btn" onClick={() => startCaseEdit(item)}>Edit</button><button className="icon-btn danger" title="Delete case" onClick={() => void perform(() => api.deleteCase(item.id), "Test case deleted.")}>×</button></>}</div>)}</div>}
+              {selectedCases.length === 0 ? <Empty title="No test cases" text="Add a case to the selected suite." /> : visibleCases.length === 0 ? <Empty title="No matching cases" text="Change the search term or expected status filter." /> : <div className="case-list">{visibleCases.map((item) => <div className="case-row case-row-editable" key={item.id}><label className="case-select"><input type="checkbox" aria-label={`Select ${item.name}`} checked={selectedCaseIds.includes(item.id)} onChange={(e) => toggleCaseSelection(item.id, e.target.checked)} /><span>✓</span></label>{editingCaseId === item.id ? <form className="case-edit-form" onSubmit={saveCaseEdit}><input aria-label="Case name" value={editCaseName} onChange={(e) => setEditCaseName(e.target.value)} required minLength={2} /><input aria-label="Case description" value={editCaseDescription} onChange={(e) => setEditCaseDescription(e.target.value)} placeholder="Description" /><div className="case-edit-fields"><input aria-label="Target path" value={editCasePath} onChange={(e) => setEditCasePath(e.target.value)} required /><input aria-label="Expected HTTP status" type="number" min={100} max={599} value={editExpectedStatus} onChange={(e) => setEditExpectedStatus(Number(e.target.value))} /></div><div className="case-edit-actions"><button className="small-btn" type="submit" disabled={busy}>Save</button><button className="small-btn muted" type="button" onClick={() => setEditingCaseId(null)}>Cancel</button></div></form> : <><div className="case-info"><strong>{item.name}</strong><span>{item.target_path} · expects HTTP {item.expected_status}</span></div><button className="small-btn" onClick={() => startCaseEdit(item)}>Edit</button><button className="icon-btn danger" title="Delete case" onClick={() => void perform(() => api.deleteCase(item.id), "Test case deleted.")}>×</button></>}</div>)}</div>}
             </section>
           </div>}
 
-          {tab === "runs" && <section className="panel"><PanelTitle title="Execution history" subtitle="Recorded browser smoke-test runs" />
-            {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{runs.map((run) => <div className="table-row" key={run.id}><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}
+          {tab === "runs" && <section className="panel"><PanelTitle title="Execution history" subtitle={`${visibleRuns.length} of ${runs.length} recorded run(s)`} />
+            <div className="run-toolbar"><div className="run-filters"><select aria-label="Filter runs by suite" value={runSuiteFilter} onChange={(e) => setRunSuiteFilter(e.target.value)}><option value="all">All suites</option>{suites.map((suite) => <option key={suite.id} value={suite.id}>{suite.name}</option>)}</select><select aria-label="Filter runs by result" value={runStatusFilter} onChange={(e) => setRunStatusFilter(e.target.value)}><option value="all">All results</option><option value="completed">Completed</option><option value="failed">Has failures</option></select></div><a className="export-btn" href={`${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/v1/runs/export/csv`}>↓ Export CSV</a></div>
+            {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : visibleRuns.length === 0 ? <Empty title="No matching runs" text="Change the suite or result filter." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{visibleRuns.map((run) => <div className="table-row" key={run.id}><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><button className="small-btn" disabled={busy} onClick={() => void perform(() => api.rerun(run.id), `Run #${run.id} re-executed.`)}>Re-run</button><button className="small-btn" disabled={busy} onClick={() => { if (confirm(`Delete run #${run.id} and its saved results?`)) void perform(() => api.deleteRun(run.id), `Run #${run.id} deleted.`); }}>Delete</button><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}
           </section>}
           <footer>TestPilot QA Platform <span>Built for reliable software quality · MVP</span></footer>
         </section>
