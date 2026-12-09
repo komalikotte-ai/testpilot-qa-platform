@@ -363,3 +363,49 @@ def case_execution_frequency(suite_id:int|None=Query(default=None,ge=1),limit:in
         latest=db.scalar(select(func.max(TestRun.started_at)).join(TestResult,TestResult.run_id==TestRun.id).where(TestResult.case_id==case.id))
         output.append({"case_id":case.id,"suite_id":case.suite_id,"case_name":case.name,"target_path":case.target_path,"execution_count":count,"last_executed_at":latest,"never_executed":count==0})
     return sorted(output,key=lambda x:(x["execution_count"],x["case_name"]))
+
+
+@router.get("/case-duration-percentiles")
+def case_duration_percentiles(
+    minimum_samples: int = Query(default=3, ge=1, le=1000),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Summarize per-case latency distribution using nearest-rank percentiles."""
+    from collections import defaultdict
+    from math import ceil
+
+    rows = db.execute(
+        select(TestResult.case_id, TestResult.case_name, TestResult.duration_ms)
+        .where(TestResult.duration_ms >= 0)
+        .order_by(TestResult.case_id, TestResult.duration_ms)
+    ).all()
+    samples = defaultdict(list)
+    names = {}
+    for case_id, case_name, duration_ms in rows:
+        samples[case_id].append(duration_ms)
+        names[case_id] = case_name
+
+    summaries = []
+    for case_id, durations in samples.items():
+        if len(durations) < minimum_samples:
+            continue
+        ordered = sorted(durations)
+
+        def percentile(percent):
+            index = max(0, ceil(percent * len(ordered)) - 1)
+            return ordered[index]
+
+        summaries.append({
+            "case_id": case_id,
+            "case_name": names[case_id],
+            "sample_count": len(ordered),
+            "minimum_duration_ms": ordered[0],
+            "median_duration_ms": percentile(0.50),
+            "p90_duration_ms": percentile(0.90),
+            "p95_duration_ms": percentile(0.95),
+            "maximum_duration_ms": ordered[-1],
+            "average_duration_ms": round(sum(ordered) / len(ordered), 2),
+        })
+    summaries.sort(key=lambda item: (item["p95_duration_ms"], item["sample_count"]), reverse=True)
+    return summaries[:limit]
