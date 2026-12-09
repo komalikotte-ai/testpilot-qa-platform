@@ -18,6 +18,28 @@ class TestSuite(Base):
     cases: Mapped[list["TestCase"]] = relationship(
         back_populates="suite", cascade="all, delete-orphan"
     )
+    label_records: Mapped[list["TestSuiteLabel"]] = relationship(
+        back_populates="suite", cascade="all, delete-orphan", order_by="TestSuiteLabel.name"
+    )
+
+    @property
+    def labels(self) -> list[str]:
+        return [record.name for record in self.label_records]
+
+    @labels.setter
+    def labels(self, values: list[str]) -> None:
+        normalized = sorted({value.strip().lower() for value in values if value.strip()})
+        self.label_records = [TestSuiteLabel(name=value) for value in normalized]
+
+
+class TestSuiteLabel(Base):
+    __tablename__ = "test_suite_labels"
+    __table_args__ = (UniqueConstraint("suite_id", "name", name="uq_test_suite_label_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    suite_id: Mapped[int] = mapped_column(ForeignKey("test_suites.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    suite: Mapped["TestSuite"] = relationship(back_populates="label_records")
 
 
 class TestCase(Base):
