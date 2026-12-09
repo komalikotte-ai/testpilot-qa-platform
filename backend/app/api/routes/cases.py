@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.db.session import get_db
@@ -9,10 +9,16 @@ router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
 
 
 @router.get("", response_model=list[CaseOut])
-def list_cases(suite_id: int | None = None, db: Session = Depends(get_db)):
+def list_cases(
+    suite_id: int | None = None,
+    limit: int = Query(default=50, ge=1, le=100, description="Maximum number of cases to return."),
+    offset: int = Query(default=0, ge=0, description="Number of cases to skip."),
+    db: Session = Depends(get_db),
+):
     query = select(TestCase).order_by(TestCase.id.desc())
     if suite_id is not None:
         query = query.where(TestCase.suite_id == suite_id)
+    query = query.limit(limit).offset(offset)
     return db.scalars(query).all()
 
 
