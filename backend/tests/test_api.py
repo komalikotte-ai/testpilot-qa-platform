@@ -659,3 +659,17 @@ def test_import_cases_csv_requires_expected_columns(client):
     response = client.post("/api/v1/cases/import-csv", content="name,path\nHome,/\n",
                            headers={"Content-Type": "text/csv"})
     assert response.status_code == 422
+
+
+def test_suite_list_search_matches_name_and_description(client):
+    client.post("/api/v1/suites", json={"name": "Checkout flow", "description": "Payment journey"})
+    client.post("/api/v1/suites", json={"name": "Account smoke", "description": "Profile checks"})
+    by_name = client.get("/api/v1/suites?search=checkout")
+    by_description = client.get("/api/v1/suites?search=payment")
+    assert [item["name"] for item in by_name.json()] == ["Checkout flow"]
+    assert [item["name"] for item in by_description.json()] == ["Checkout flow"]
+    assert client.get("/api/v1/suites?search=missing").json() == []
+
+
+def test_suite_search_rejects_empty_term(client):
+    assert client.get("/api/v1/suites?search=").status_code == 422
