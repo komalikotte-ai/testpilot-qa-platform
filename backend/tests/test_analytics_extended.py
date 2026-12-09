@@ -19,3 +19,7 @@ def test_case_duration_trends_average_samples(client):
         db.add(TestResult(run_id=run.id,case_id=c.id,case_name=c.name,status="passed",expected_status=200,actual_status=200,duration_ms=duration))
     db.commit(); db.close(); data=client.get("/api/v1/analytics/case-duration-trends").json()
     assert data[0]["sample_count"]==2 and data[0]["average_duration_ms"]==200
+
+def test_execution_calendar_returns_requested_days(client):
+    data=client.get("/api/v1/analytics/execution-calendar?days=7")
+    assert data.status_code==200 and len(data.json())==7 and data.json()[0]["date"]
