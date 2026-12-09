@@ -1,4 +1,4 @@
-import type { CaseExecutionFrequency, RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
+import type { CaseExecutionFrequency, RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap, FlakyConfidence } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -25,6 +25,7 @@ export const api = {
   statusCodeDistribution: () => request<StatusCodeMetric[]>("/api/v1/analytics/status-codes"),
   slowestCases: () => request<SlowCase[]>("/api/v1/analytics/slowest-cases"),
   flakyCases: () => request<FlakyCase[]>("/api/v1/analytics/flaky-cases"),
+  flakyConfidence: (minimumRuns = 5, limit = 50) => request<FlakyConfidence[]>(`/api/v1/reliability/flaky-confidence?minimum_runs=${minimumRuns}&limit=${limit}`),
   failureHotspots: () => request<FailureHotspot[]>("/api/v1/analytics/failure-hotspots"),
   suiteAnalytics: () => request<SuiteAnalytics[]>("/api/v1/analytics/suites"),
   runTrend: (days = 14) => request<RunTrendPoint[]>(`/api/v1/analytics/trend?days=${days}`),
