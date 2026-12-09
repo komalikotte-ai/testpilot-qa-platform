@@ -1,4 +1,4 @@
-import type { RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
+import type { CaseExecutionFrequency, RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -78,4 +78,5 @@ export const api = {
   recentFailures: (limit = 50, offset = 0, suiteId?: number, caseName = "") => request<RecentFailures>(`/api/v1/analytics/recent-failures?${new URLSearchParams({limit:String(limit),offset:String(offset),...(suiteId?{suite_id:String(suiteId)}:{}),...(caseName.trim()?{case_contains:caseName.trim()}:{})})}`),
   endpointReliability: (limit = 50) => request<EndpointReliability[]>(`/api/v1/analytics/endpoint-reliability?limit=${limit}`),
   runIntegrity: (limit = 100) => request<RunIntegrity[]>(`/api/v1/analytics/run-integrity?limit=${limit}`),
+  caseExecutionFrequency: (suiteId?: number, limit = 100) => request<CaseExecutionFrequency[]>(`/api/v1/analytics/case-execution-frequency?${new URLSearchParams({limit:String(limit),...(suiteId?{suite_id:String(suiteId)}:{})})}`),
 };

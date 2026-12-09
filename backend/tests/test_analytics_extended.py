@@ -63,3 +63,10 @@ def test_run_integrity_flags_saved_result_count_mismatch(client):
     db=SessionLocal(); s=TestSuite(name="Integrity"); db.add(s); db.flush(); run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=2,passed=2,failed=0); db.add(run); db.flush()
     db.add(TestResult(run_id=run.id,case_id=1,case_name="Single",status="passed",expected_status=200,actual_status=200,duration_ms=1)); db.commit(); db.close()
     data=client.get("/api/v1/analytics/run-integrity").json(); assert data[0]["integrity_ok"] is False and "total_count_mismatch" in data[0]["issues"]
+
+
+def test_case_execution_frequency_includes_never_executed_cases(client):
+    suite=client.post("/api/v1/suites",json={"name":"Frequency suite"}).json()
+    case=client.post("/api/v1/cases",json={"suite_id":suite["id"],"name":"Unrun case","target_path":"/unrun"}).json()
+    data=client.get(f"/api/v1/analytics/case-execution-frequency?suite_id={suite['id']}").json()
+    assert len(data)==1 and data[0]["case_id"]==case["id"] and data[0]["never_executed"] is True
