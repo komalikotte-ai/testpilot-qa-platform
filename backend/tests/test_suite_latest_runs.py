@@ -17,6 +17,8 @@ def test_suite_latest_runs_include_suites_without_execution_history(client):
         status="completed_with_failures", total=2, passed=1, failed=1,
     )
     db.add_all([first, second])
+    db.flush()
+    second_id = second.id
     db.commit()
     db.close()
 
@@ -25,6 +27,6 @@ def test_suite_latest_runs_include_suites_without_execution_history(client):
     rows = {row["suite_name"]: row for row in response.json()}
     assert rows["Never executed suite"]["latest_run"] is None
     latest = rows["Executed suite"]["latest_run"]
-    assert latest["run_id"] == second.id
+    assert latest["run_id"] == second_id
     assert latest["failed"] == 1
     assert latest["pass_rate"] == 50
