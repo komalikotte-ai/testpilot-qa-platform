@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -10,6 +10,7 @@ export default function App() {
   const [suites, setSuites] = useState<Suite[]>([]);
   const [cases, setCases] = useState<TestCase[]>([]);
   const [runs, setRuns] = useState<TestRun[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary>({ total_suites: 0, total_cases: 0, total_runs: 0, passed_checks: 0, failed_checks: 0, pass_rate: 0 });
   const [selectedSuite, setSelectedSuite] = useState<number | "">("");
   const [suiteName, setSuiteName] = useState("");
   const [suiteDescription, setSuiteDescription] = useState("");
@@ -37,12 +38,13 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [suiteData, caseData, runData, health] = await Promise.all([
-        api.suites(), api.cases(), api.runs(), api.health(),
+      const [suiteData, caseData, runData, health, summaryData] = await Promise.all([
+        api.suites(), api.cases(), api.runs(), api.health(), api.dashboardSummary(),
       ]);
       setSuites(suiteData);
       setCases(caseData);
       setRuns(runData);
+      setSummary(summaryData);
       setApiHealthy(health.status === "healthy");
       setSelectedSuite((current) => current || suiteData[0]?.id || "");
       setError("");
@@ -133,8 +135,8 @@ export default function App() {
     return matchesSuite && matchesStatus;
   }), [runs, runSuiteFilter, runStatusFilter]);
 
-  const totalPassed = runs.reduce((sum, run) => sum + run.passed, 0);
-  const totalFailed = runs.reduce((sum, run) => sum + run.failed, 0);
+  const totalPassed = summary.passed_checks;
+  const totalFailed = summary.failed_checks;
 
   return (
     <div className="app-shell">
@@ -163,10 +165,11 @@ export default function App() {
 
           {tab === "overview" && <>
             <div className="stats-grid">
-              <Stat label="TEST SUITES" value={suites.length} detail="Configured collections" icon="▤" />
-              <Stat label="TEST CASES" value={cases.length} detail="Available checks" icon="☷" />
+              <Stat label="TEST SUITES" value={summary.total_suites} detail="Configured collections" icon="▤" />
+              <Stat label="TEST CASES" value={summary.total_cases} detail="Available checks" icon="☷" />
               <Stat label="PASSED CHECKS" value={totalPassed} detail="Across recorded runs" icon="✓" />
               <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
+              <Stat label="PASS RATE" value={Math.round(summary.pass_rate)} detail={`${summary.total_runs} recorded runs · percent`} icon="%" />
             </div>
             <div className="content-grid">
               <section className="panel"><PanelTitle title="Quick execution" subtitle="Run a suite against an authorized target." />

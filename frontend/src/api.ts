@@ -1,4 +1,4 @@
-import type { Suite, TestCase, TestRun } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -17,6 +17,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
+  dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
   suites: () => request<Suite[]>("/api/v1/suites"),
   createSuite: (data: { name: string; description: string }) =>
     request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
