@@ -282,3 +282,26 @@ def test_rerun_creates_a_new_execution_for_the_same_suite_and_target(client):
 
 def test_rerun_returns_not_found_for_unknown_run(client):
     assert client.post("/api/v1/runs/999/rerun").status_code == 404
+
+
+
+def test_export_run_history_csv_includes_headers_and_runs(client):
+    suite = client.post("/api/v1/suites", json={"name": "CSV export suite"}).json()
+    client.post(
+        f"/api/v1/suites/{suite['id']}/runs",
+        json={"target_url": "https://example.com"},
+    )
+
+    response = client.get("/api/v1/runs/export.csv")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert 'filename="testpilot-run-history.csv"' in response.headers["content-disposition"]
+    assert "run_id,suite_id,target_url,status,total,passed,failed,started_at" in response.text
+    assert "https://example.com" in response.text
+
+
+def test_export_run_history_csv_returns_header_when_no_runs(client):
+    response = client.get("/api/v1/runs/export.csv")
+    assert response.status_code == 200
+    assert len(response.text.splitlines()) == 1

@@ -11,3 +11,5 @@
 .suite-card-editable{align-items:flex-start}.suite-edit-form{flex:1;min-width:0;display:grid;gap:8px}.suite-edit-form input,.suite-edit-form textarea{width:100%;min-width:0;border:1px solid #e1e6ee;border-radius:6px;padding:8px 9px;font:11px 'DM Sans';resize:vertical}.suite-edit-actions{display:flex;gap:7px}
 
 .run-filters{display:flex;gap:9px;margin:0 0 14px}.run-filters select{min-width:180px;border:1px solid #e1e6ee;border-radius:7px;padding:9px 10px;font:11px 'DM Sans';color:#27364b;background:#fff}@media(max-width:520px){.run-filters{display:grid}.run-filters select{width:100%}}
+
+.run-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.run-toolbar .run-filters{margin:0}.export-btn{display:inline-flex;align-items:center;white-space:nowrap;border:1px solid #e1e6ee;border-radius:7px;padding:9px 11px;color:#6675d9;text-decoration:none;font:600 11px 'DM Sans'}.export-btn:hover{background:#f7f8ff}@media(max-width:650px){.run-toolbar{align-items:stretch;flex-direction:column}.run-toolbar .run-filters{display:grid}.export-btn{justify-content:center}}
