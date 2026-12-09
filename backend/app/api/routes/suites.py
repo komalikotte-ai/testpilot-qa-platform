@@ -13,8 +13,7 @@ def serialize_suite(db: Session, suite: TestSuite):
     return SuiteOut(
         id=suite.id, name=suite.name, description=suite.description,
         created_at=suite.created_at,
-        case_count=db.scalar(select(TestCase).where(TestCase.suite_id == suite.id).count())
-        if False else len(suite.cases),
+        case_count=len(suite.cases), labels=suite.labels,
     )
 
 
@@ -26,6 +25,7 @@ def list_suites(
     db: Session = Depends(get_db),
 ):
     query = select(TestSuite)
+    label = None
     if search and search.strip():
         from sqlalchemy import func
         term = search.strip().lower()
@@ -82,6 +82,7 @@ def duplicate_suite(suite_id: int, db: Session = Depends(get_db)):
     duplicate = TestSuite(
         name=f"{original.name} (copy)",
         description=original.description,
+        labels=original.labels,
     )
     for case in original.cases:
         duplicate.cases.append(TestCase(
@@ -103,7 +104,7 @@ def export_suite_json(suite_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Test suite not found")
     return {
         "format": "testpilot-suite-v1",
-        "suite": {"name": suite.name, "description": suite.description},
+        "suite": {"name": suite.name, "description": suite.description, "labels": suite.labels},
         "cases": [
             {"name": case.name, "description": case.description,
              "target_path": case.target_path, "expected_status": case.expected_status}
