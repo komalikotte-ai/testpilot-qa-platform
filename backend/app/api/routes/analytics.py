@@ -233,3 +233,15 @@ def suite_stability(runs_per_suite: int = Query(default=10, ge=1, le=50), db: Se
             "stable_runs": stable, "unstable_runs": len(completed) - stable,
             "stability_rate": round(stable / len(completed) * 100, 2) if completed else 0})
     return output
+
+
+@router.get("/coverage-gaps")
+def test_coverage_gaps(suite_id: int | None = Query(default=None, ge=1), limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    query = (select(TestCase.id, TestCase.suite_id, TestSuite.name, TestCase.name, TestCase.target_path)
+        .join(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where(~select(TestResult.id).where(TestResult.case_id == TestCase.id).exists())
+        .order_by(TestSuite.name, TestCase.name))
+    if suite_id is not None:
+        query = query.where(TestCase.suite_id == suite_id)
+    rows = db.execute(query.limit(limit)).all()
+    return [{"case_id": row[0], "suite_id": row[1], "suite_name": row[2], "case_name": row[3], "target_path": row[4]} for row in rows]

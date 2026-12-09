@@ -105,3 +105,6 @@ export interface FailureCategoryMetric { category:string; failure_count:number; 
 
 
 export interface SuiteStabilityMetric { suite_id:number; suite_name:string; runs_observed:number; stable_runs:number; unstable_runs:number; stability_rate:number; }
+
+
+export interface CoverageGap { case_id:number; suite_id:number; suite_name:string; case_name:string; target_path:string; }
