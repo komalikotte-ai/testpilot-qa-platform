@@ -259,3 +259,26 @@ def test_run_history_filters_by_suite_and_status(client):
 
 def test_run_history_rejects_unknown_status_filter(client):
     assert client.get("/api/v1/runs?run_status=unknown").status_code == 422
+
+
+
+def test_rerun_creates_a_new_execution_for_the_same_suite_and_target(client):
+    suite = client.post("/api/v1/suites", json={"name": "Rerunnable suite"}).json()
+    original = client.post(
+        f"/api/v1/suites/{suite['id']}/runs",
+        json={"target_url": "https://example.com"},
+    ).json()
+
+    response = client.post(f"/api/v1/runs/{original['id']}/rerun")
+
+    assert response.status_code == 201
+    rerun = response.json()
+    assert rerun["id"] != original["id"]
+    assert rerun["suite_id"] == original["suite_id"]
+    assert rerun["target_url"] == original["target_url"]
+    assert rerun["total"] == 0
+    assert client.get("/api/v1/runs").json()[0]["id"] == rerun["id"]
+
+
+def test_rerun_returns_not_found_for_unknown_run(client):
+    assert client.post("/api/v1/runs/999/rerun").status_code == 404

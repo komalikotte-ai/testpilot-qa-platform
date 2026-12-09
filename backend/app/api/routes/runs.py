@@ -55,3 +55,35 @@ def get_run(run_id: int, db: Session = Depends(get_db)):
     if not run:
         raise HTTPException(404, "Test run not found")
     return run
+
+
+
+@router.post("/runs/{run_id}/rerun", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+def rerun_execution(run_id: int, db: Session = Depends(get_db)):
+    previous = db.get(TestRun, run_id)
+    if not previous:
+        raise HTTPException(404, "Test run not found")
+    suite = db.get(TestSuite, previous.suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    cases = db.scalars(
+        select(TestCase).where(TestCase.suite_id == suite.id).order_by(TestCase.id)
+    ).all()
+    new_run = TestRun(
+        suite_id=suite.id,
+        target_url=previous.target_url,
+        status="running",
+        total=len(cases),
+    )
+    db.add(new_run)
+    db.flush()
+    results = [execute_case(case, previous.target_url) for case in cases]
+    new_run.passed = sum(1 for result in results if result["status"] == "passed")
+    new_run.failed = len(results) - new_run.passed
+    new_run.status = "completed" if new_run.failed == 0 else "completed_with_failures"
+    for result in results:
+        db.add(TestResult(run_id=new_run.id, **result))
+    db.commit()
+    return db.scalar(
+        select(TestRun).where(TestRun.id == new_run.id).options(selectinload(TestRun.results))
+    )
