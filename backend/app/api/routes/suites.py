@@ -3,7 +3,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.db.session import get_db
-from app.models.entities import TestSuite, TestCase, TestSuiteLabel
+from app.models.entities import TestSuite, TestCase, TestSuiteLabel, TestSuiteArchive
 from app.schemas.contracts import SuiteCreate, SuiteUpdate, SuiteOut, CaseCreate
 
 router = APIRouter(prefix="/api/v1/suites", tags=["Test Suites"])
@@ -13,8 +13,9 @@ def serialize_suite(db: Session, suite: TestSuite):
     return SuiteOut(
         id=suite.id, name=suite.name, description=suite.description,
         created_at=suite.created_at,
-        case_count=db.scalar(select(TestCase).where(TestCase.suite_id == suite.id).count())
-        if False else len(suite.cases), labels=suite.labels,
+        case_count=len(suite.cases), labels=suite.labels,
+        archived=suite.archive_record is not None,
+        archived_at=suite.archive_record.archived_at if suite.archive_record else None,
     )
 
 
@@ -24,6 +25,7 @@ def list_suites(
     offset: int = Query(default=0, ge=0, description="Number of suites to skip."),
     search: str | None = Query(default=None, min_length=1, max_length=120),
     label: str | None = Query(default=None, min_length=1, max_length=40),
+    archived: bool | None = Query(default=False),
     db: Session = Depends(get_db),
 ):
     query = select(TestSuite)
@@ -33,6 +35,10 @@ def list_suites(
         query = query.where(func.lower(TestSuite.name).contains(term) | func.lower(TestSuite.description).contains(term))
     if label and label.strip():
         query = query.join(TestSuiteLabel).where(TestSuiteLabel.name == label.strip().lower())
+    if archived is True:
+        query = query.join(TestSuiteArchive)
+    elif archived is False:
+        query = query.outerjoin(TestSuiteArchive).where(TestSuiteArchive.suite_id.is_(None))
     query = query.order_by(TestSuite.id.desc()).limit(limit).offset(offset)
     return [serialize_suite(db, suite) for suite in db.scalars(query).all()]
 
@@ -68,6 +74,36 @@ def update_suite(suite_id: int, payload: SuiteUpdate, db: Session = Depends(get_
         setattr(suite, key, value)
     db.commit()
     db.refresh(suite)
+    return serialize_suite(db, suite)
+
+
+@router.post("/{suite_id}/archive", response_model=SuiteOut)
+def archive_suite(
+    suite_id: int,
+    reason: str = Query(default="", max_length=240),
+    db: Session = Depends(get_db),
+):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    if suite.archive_record is None:
+        suite.archive_record = TestSuiteArchive(reason=reason.strip())
+    elif reason.strip():
+        suite.archive_record.reason = reason.strip()
+    db.commit()
+    db.refresh(suite)
+    return serialize_suite(db, suite)
+
+
+@router.post("/{suite_id}/restore", response_model=SuiteOut)
+def restore_suite(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    if suite.archive_record is not None:
+        db.delete(suite.archive_record)
+        db.commit()
+        db.refresh(suite)
     return serialize_suite(db, suite)
 
 
