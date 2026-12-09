@@ -928,3 +928,22 @@ def test_run_history_filters_by_inclusive_date_range(client):
 
 def test_run_history_rejects_reversed_date_range(client):
     assert client.get("/api/v1/runs?started_after=2026-02-01T00:00:00Z&started_before=2026-01-01T00:00:00Z").status_code == 422
+
+
+def test_filtered_result_csv_export_applies_status_and_case_filters(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Filtered CSV suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=2, passed=1, failed=1)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=801, case_name="Checkout", status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="Server error"),
+            TestResult(run_id=run.id, case_id=802, case_name="Homepage", status="passed", expected_status=200, actual_status=200, duration_ms=5, error_message=""),
+        ]); db.commit()
+    response = client.get("/api/v1/runs/results/export/csv?status=failed&case_contains=check")
+    assert response.status_code == 200 and "Checkout" in response.text and "Homepage" not in response.text
+
+
+def test_filtered_result_csv_export_rejects_unknown_status(client):
+    assert client.get("/api/v1/runs/results/export/csv?status=skipped").status_code == 422
