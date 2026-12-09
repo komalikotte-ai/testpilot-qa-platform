@@ -89,6 +89,14 @@ class TestCase(Base):
         self.tag_records = [TestCaseTag(name=value) for value in normalized]
 
 
+class TestCaseOwner(Base):
+    __tablename__ = "test_case_owners"
+
+    case_id: Mapped[int] = mapped_column(ForeignKey("test_cases.id", ondelete="CASCADE"), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(80), nullable=False)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class TestCasePriority(Base):
     __tablename__ = "test_case_priorities"
 
