@@ -206,3 +206,33 @@ def test_update_suite_rejects_invalid_name_and_missing_suite(client):
     suite = client.post("/api/v1/suites", json={"name": "Valid suite"}).json()
     assert client.patch(f"/api/v1/suites/{suite['id']}", json={"name": "x"}).status_code == 422
     assert client.patch("/api/v1/suites/999", json={"name": "Missing"}).status_code == 404
+
+
+
+def test_duplicate_suite_copies_case_definitions_without_copying_runs(client):
+    suite = client.post("/api/v1/suites", json={
+        "name": "Checkout", "description": "Checkout regression checks",
+    }).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Cart loads", "description": "Cart screen",
+        "target_path": "/cart", "expected_status": 200,
+    })
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Payment submits", "target_path": "/pay",
+        "expected_status": 201,
+    })
+
+    response = client.post(f"/api/v1/suites/{suite['id']}/duplicate")
+    assert response.status_code == 201
+    duplicate = response.json()
+    assert duplicate["name"] == "Checkout (copy)"
+    assert duplicate["description"] == "Checkout regression checks"
+    assert duplicate["case_count"] == 2
+
+    copied_cases = client.get(f"/api/v1/cases?suite_id={duplicate['id']}")
+    assert [case["name"] for case in copied_cases.json()] == ["Payment submits", "Cart loads"]
+    assert client.get("/api/v1/runs").json() == []
+
+
+def test_duplicate_suite_returns_not_found_for_unknown_suite(client):
+    assert client.post("/api/v1/suites/999/duplicate").status_code == 404

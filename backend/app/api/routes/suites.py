@@ -63,3 +63,27 @@ def delete_suite(suite_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Test suite not found")
     db.delete(suite)
     db.commit()
+
+
+
+@router.post("/{suite_id}/duplicate", response_model=SuiteOut, status_code=status.HTTP_201_CREATED)
+def duplicate_suite(suite_id: int, db: Session = Depends(get_db)):
+    original = db.get(TestSuite, suite_id)
+    if not original:
+        raise HTTPException(404, "Test suite not found")
+
+    duplicate = TestSuite(
+        name=f"{original.name} (copy)",
+        description=original.description,
+    )
+    for case in original.cases:
+        duplicate.cases.append(TestCase(
+            name=case.name,
+            description=case.description,
+            target_path=case.target_path,
+            expected_status=case.expected_status,
+        ))
+    db.add(duplicate)
+    db.commit()
+    db.refresh(duplicate)
+    return serialize_suite(db, duplicate)
