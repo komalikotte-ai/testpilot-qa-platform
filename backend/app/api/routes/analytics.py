@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models.entities import TestSuite, TestCase, TestRun
+from app.models.entities import TestSuite, TestCase, TestRun, TestResult
 
 router = APIRouter(prefix="/api/v1/analytics", tags=["Analytics"])
 
@@ -83,3 +83,26 @@ def execution_trend(
         checks = item["passed_checks"] + item["failed_checks"]
         item["pass_rate"] = round(item["passed_checks"] / checks * 100, 2) if checks else 0
     return list(daily.values())
+
+
+@router.get("/failure-hotspots")
+def failure_hotspots(limit: int = Query(default=10, ge=1, le=50), db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(
+            TestResult.case_id,
+            TestResult.case_name,
+            func.count(TestResult.id).label("failure_count"),
+            func.count(func.distinct(TestResult.run_id)).label("affected_runs"),
+            func.max(TestRun.started_at).label("last_failed_at"),
+        )
+        .join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestResult.status == "failed")
+        .group_by(TestResult.case_id, TestResult.case_name)
+        .order_by(func.count(TestResult.id).desc(), TestResult.case_name.asc())
+        .limit(limit)
+    ).all()
+    return [{
+        "case_id": row.case_id, "case_name": row.case_name,
+        "failure_count": row.failure_count, "affected_runs": row.affected_runs,
+        "last_failed_at": row.last_failed_at,
+    } for row in rows]
