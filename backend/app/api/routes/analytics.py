@@ -135,3 +135,30 @@ def flaky_cases(limit: int = Query(default=20, ge=1, le=100), db: Session = Depe
             item["flaky_rate"] = round(min(item["passed"], item["failed"]) / total * 100, 2)
             flaky.append(item)
     return sorted(flaky, key=lambda item: (item["flaky_rate"], item["failed"]), reverse=True)[:limit]
+
+
+@router.get("/slowest-cases")
+def slowest_cases(
+    limit: int = Query(default=10, ge=1, le=50),
+    minimum_runs: int = Query(default=2, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(
+            TestResult.case_id,
+            TestResult.case_name,
+            func.count(TestResult.id).label("sample_count"),
+            func.round(func.avg(TestResult.duration_ms), 2).label("average_duration_ms"),
+            func.max(TestResult.duration_ms).label("maximum_duration_ms"),
+        )
+        .group_by(TestResult.case_id, TestResult.case_name)
+        .having(func.count(TestResult.id) >= minimum_runs)
+        .order_by(func.avg(TestResult.duration_ms).desc())
+        .limit(limit)
+    ).all()
+    return [{
+        "case_id": row.case_id, "case_name": row.case_name,
+        "sample_count": row.sample_count,
+        "average_duration_ms": float(row.average_duration_ms or 0),
+        "maximum_duration_ms": row.maximum_duration_ms,
+    } for row in rows]

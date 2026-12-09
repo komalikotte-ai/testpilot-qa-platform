@@ -90,3 +90,6 @@ export interface FailureHotspot { case_id:number; case_name:string; failure_coun
 
 
 export interface FlakyCase { case_id:number; case_name:string; passed:number; failed:number; latest_run_at:string; runs_observed:number; flaky_rate:number; }
+
+
+export interface SlowCase { case_id:number; case_name:string; sample_count:number; average_duration_ms:number; maximum_duration_ms:number; }

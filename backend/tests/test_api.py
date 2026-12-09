@@ -830,3 +830,26 @@ def test_flaky_cases_detects_mixed_pass_and_failure_history(client):
 
 def test_flaky_cases_omits_cases_with_consistent_outcomes(client):
     assert client.get("/api/v1/analytics/flaky-cases?limit=0").status_code == 422
+
+
+def test_slowest_cases_ranks_by_average_duration_and_minimum_samples(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Slow case suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=3, passed=3, failed=0)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=401, case_name="Slow endpoint", status="passed", expected_status=200, actual_status=200, duration_ms=500, error_message=""),
+            TestResult(run_id=run.id, case_id=401, case_name="Slow endpoint", status="passed", expected_status=200, actual_status=200, duration_ms=700, error_message=""),
+            TestResult(run_id=run.id, case_id=402, case_name="Fast endpoint", status="passed", expected_status=200, actual_status=200, duration_ms=30, error_message=""),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/slowest-cases?minimum_runs=2")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["case_name"] == "Slow endpoint"
+    assert response.json()[0]["average_duration_ms"] == 600
+
+
+def test_slowest_cases_validates_limits(client):
+    assert client.get("/api/v1/analytics/slowest-cases?minimum_runs=0").status_code == 422
