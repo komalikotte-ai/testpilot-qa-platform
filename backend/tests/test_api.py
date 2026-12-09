@@ -57,3 +57,60 @@ def test_update_and_delete_suite(client):
     deleted = client.delete(f"/api/v1/suites/{suite['id']}")
     assert deleted.status_code == 204
     assert client.get(f"/api/v1/suites/{suite['id']}").status_code == 404
+
+
+def test_suite_list_supports_limit_and_offset(client):
+    for name in ("First suite", "Second suite", "Third suite"):
+        response = client.post("/api/v1/suites", json={"name": name})
+        assert response.status_code == 201
+
+    first_page = client.get("/api/v1/suites?limit=2&offset=0")
+    second_page = client.get("/api/v1/suites?limit=2&offset=2")
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert [suite["name"] for suite in first_page.json()] == ["Third suite", "Second suite"]
+    assert [suite["name"] for suite in second_page.json()] == ["First suite"]
+
+
+def test_case_list_paginates_after_applying_suite_filter(client):
+    suite = client.post("/api/v1/suites", json={"name": "Paginated cases"}).json()
+    for name in ("Case one", "Case two", "Case three"):
+        response = client.post("/api/v1/cases", json={
+            "suite_id": suite["id"],
+            "name": name,
+            "target_path": "/",
+            "expected_status": 200,
+        })
+        assert response.status_code == 201
+
+    response = client.get(f"/api/v1/cases?suite_id={suite['id']}&limit=1&offset=1")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["name"] == "Case two"
+
+
+def test_run_history_supports_limit_and_offset(client):
+    suite = client.post("/api/v1/suites", json={"name": "Empty execution suite"}).json()
+    for _ in range(3):
+        response = client.post(
+            f"/api/v1/suites/{suite['id']}/runs",
+            json={"target_url": "https://example.com"},
+        )
+        assert response.status_code == 201
+
+    first_page = client.get("/api/v1/runs?limit=2&offset=0")
+    second_page = client.get("/api/v1/runs?limit=2&offset=2")
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert len(first_page.json()) == 2
+    assert len(second_page.json()) == 1
+    assert first_page.json()[0]["id"] > second_page.json()[0]["id"]
+
+
+def test_collection_pagination_rejects_invalid_bounds(client):
+    assert client.get("/api/v1/suites?limit=0").status_code == 422
+    assert client.get("/api/v1/cases?offset=-1").status_code == 422
+    assert client.get("/api/v1/runs?limit=101").status_code == 422

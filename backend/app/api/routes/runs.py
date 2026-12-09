@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
@@ -33,10 +33,19 @@ def execute_suite(suite_id: int, payload: RunCreate, db: Session = Depends(get_d
 
 
 @router.get("/runs", response_model=list[RunOut])
-def list_runs(db: Session = Depends(get_db)):
-    return db.scalars(
-        select(TestRun).options(selectinload(TestRun.results)).order_by(TestRun.id.desc()).limit(50)
-    ).all()
+def list_runs(
+    limit: int = Query(default=50, ge=1, le=100, description="Maximum number of runs to return."),
+    offset: int = Query(default=0, ge=0, description="Number of runs to skip."),
+    db: Session = Depends(get_db),
+):
+    query = (
+        select(TestRun)
+        .options(selectinload(TestRun.results))
+        .order_by(TestRun.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return db.scalars(query).all()
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

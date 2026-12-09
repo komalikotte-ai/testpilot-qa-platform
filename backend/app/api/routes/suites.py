@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.db.session import get_db
@@ -18,8 +18,13 @@ def serialize_suite(db: Session, suite: TestSuite):
 
 
 @router.get("", response_model=list[SuiteOut])
-def list_suites(db: Session = Depends(get_db)):
-    return [serialize_suite(db, suite) for suite in db.scalars(select(TestSuite).order_by(TestSuite.id.desc())).all()]
+def list_suites(
+    limit: int = Query(default=50, ge=1, le=100, description="Maximum number of suites to return."),
+    offset: int = Query(default=0, ge=0, description="Number of suites to skip."),
+    db: Session = Depends(get_db),
+):
+    query = select(TestSuite).order_by(TestSuite.id.desc()).limit(limit).offset(offset)
+    return [serialize_suite(db, suite) for suite in db.scalars(query).all()]
 
 
 @router.post("", response_model=SuiteOut, status_code=status.HTTP_201_CREATED)
