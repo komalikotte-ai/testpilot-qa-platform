@@ -1049,3 +1049,17 @@ def test_failure_category_analytics_classifies_timeout_server_and_client_errors(
 
 def test_failure_category_analytics_validates_limit(client):
     assert client.get("/api/v1/analytics/failure-categories?limit=0").status_code == 422
+
+
+def test_suite_playwright_export_generates_spec_with_path_and_expected_status(client):
+    suite = client.post("/api/v1/suites", json={"name": 'Checkout "smoke"', "description": "Generated spec"}).json()
+    client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Payment page", "target_path": "/checkout?mode=card", "expected_status": 201})
+    response = client.get(f"/api/v1/suites/{suite['id']}/export/playwright")
+    assert response.status_code == 200
+    assert "import { test, expect } from '@playwright/test';" in response.text
+    assert 'new URL("/checkout?mode=card", baseUrl)' in response.text
+    assert "expect(response?.status()).toBe(201)" in response.text and "TESTPILOT_BASE_URL" in response.text
+
+
+def test_suite_playwright_export_returns_not_found_for_unknown_suite(client):
+    assert client.get("/api/v1/suites/999/export/playwright").status_code == 404

@@ -31,6 +31,7 @@ export const api = {
     request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
   updateSuite: (id: number, data: { name?: string; description?: string }) =>
     request<Suite>(`/api/v1/suites/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  playwrightExportUrl: (id: number) => `${API}/api/v1/suites/${id}/export/playwright`,
   suiteReadinessUrl: (id: number) => `${API}/api/v1/suites/${id}/readiness`,
   exportSuiteUrl: (id: number) => `${API}/api/v1/suites/${id}/export/json`,
   importSuiteJson: (payload: unknown) => request<Suite>("/api/v1/suites/import/json", { method: "POST", body: JSON.stringify(payload) }),
