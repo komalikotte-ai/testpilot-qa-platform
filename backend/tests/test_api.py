@@ -581,3 +581,56 @@ def test_execution_trend_returns_daily_buckets_for_requested_window(client):
 def test_execution_trend_validates_requested_window(client):
     assert client.get("/api/v1/analytics/trend?days=0").status_code == 422
     assert client.get("/api/v1/analytics/trend?days=91").status_code == 422
+
+
+def test_rerun_failed_executes_only_cases_that_failed_previously(client, monkeypatch):
+    from app.api.routes import runs as runs_route
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+
+    suite = client.post("/api/v1/suites", json={"name": "Retry failed suite"}).json()
+    case_ids = []
+    for name in ("Previously passed", "Previously failed"):
+        case_ids.append(client.post("/api/v1/cases", json={
+            "suite_id": suite["id"], "name": name, "target_path": "/", "expected_status": 200,
+        }).json()["id"])
+    with SessionLocal() as db:
+        previous = TestRun(suite_id=suite["id"], target_url="https://example.com",
+                           status="completed_with_failures", total=2, passed=1, failed=1)
+        db.add(previous)
+        db.flush()
+        db.add_all([
+            TestResult(run_id=previous.id, case_id=case_ids[0], case_name="Previously passed",
+                       status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""),
+            TestResult(run_id=previous.id, case_id=case_ids[1], case_name="Previously failed",
+                       status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="failed"),
+        ])
+        db.commit()
+        previous_id = previous.id
+
+    executed = []
+    def fake_execute(case, target):
+        executed.append(case.id)
+        return {"case_id": case.id, "case_name": case.name, "status": "passed",
+                "actual_status": 200, "expected_status": case.expected_status,
+                "duration_ms": 15, "error_message": ""}
+    monkeypatch.setattr(runs_route, "execute_case", fake_execute)
+    response = client.post(f"/api/v1/runs/{previous_id}/rerun-failed")
+    assert response.status_code == 201
+    assert executed == [case_ids[1]]
+    assert response.json()["total"] == 1
+    assert response.json()["passed"] == 1
+
+
+def test_rerun_failed_rejects_runs_without_failed_results(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+
+    suite = client.post("/api/v1/suites", json={"name": "No retry suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com",
+                      status="completed", total=0, passed=0, failed=0)
+        db.add(run)
+        db.commit()
+        run_id = run.id
+    assert client.post(f"/api/v1/runs/{run_id}/rerun-failed").status_code == 409

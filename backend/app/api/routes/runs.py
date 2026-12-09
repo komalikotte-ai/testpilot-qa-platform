@@ -55,6 +55,32 @@ def list_runs(
     return db.scalars(query).all()
 
 
+@router.post("/runs/{run_id}/rerun-failed", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+def rerun_failed_cases(run_id: int, db: Session = Depends(get_db)):
+    previous = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
+    if not previous:
+        raise HTTPException(404, "Test run not found")
+    failed_ids = {result.case_id for result in previous.results if result.status == "failed"}
+    if not failed_ids:
+        raise HTTPException(409, "The selected run has no failed cases to retry")
+    cases = db.scalars(
+        select(TestCase).where(TestCase.suite_id == previous.suite_id, TestCase.id.in_(failed_ids)).order_by(TestCase.id)
+    ).all()
+    if not cases:
+        raise HTTPException(409, "Failed test cases no longer exist in this suite")
+    new_run = TestRun(suite_id=previous.suite_id, target_url=previous.target_url, status="running", total=len(cases))
+    db.add(new_run)
+    db.flush()
+    results = [execute_case(case, previous.target_url) for case in cases]
+    new_run.passed = sum(1 for result in results if result["status"] == "passed")
+    new_run.failed = len(results) - new_run.passed
+    new_run.status = "completed" if new_run.failed == 0 else "completed_with_failures"
+    for result in results:
+        db.add(TestResult(run_id=new_run.id, **result))
+    db.commit()
+    return db.scalar(select(TestRun).where(TestRun.id == new_run.id).options(selectinload(TestRun.results)))
+
+
 @router.get("/runs/compare")
 def compare_runs(
     first_run_id: int = Query(ge=1),
