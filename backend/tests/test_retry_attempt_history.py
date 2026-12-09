@@ -20,13 +20,15 @@ def test_retry_failed_records_each_attempt_and_stops_after_pass(client, monkeypa
                       status="failed", actual_status=500, expected_status=200,
                       duration_ms=15, error_message="temporary failure"))
     original_id = original.id
+    case_id = case.id
+    case_name = case.name
     db.commit()
     db.close()
 
     outcomes = iter([
-        {"case_id": case.id, "case_name": case.name, "status": "failed", "actual_status": 503,
+        {"case_id": case_id, "case_name": case_name, "status": "failed", "actual_status": 503,
          "expected_status": 200, "duration_ms": 11, "error_message": "service unavailable"},
-        {"case_id": case.id, "case_name": case.name, "status": "passed", "actual_status": 200,
+        {"case_id": case_id, "case_name": case_name, "status": "passed", "actual_status": 200,
          "expected_status": 200, "duration_ms": 9, "error_message": ""},
     ])
     monkeypatch.setattr(runs_routes, "execute_case", lambda case, target: next(outcomes))
