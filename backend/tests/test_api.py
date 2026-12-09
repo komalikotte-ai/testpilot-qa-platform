@@ -345,3 +345,33 @@ def test_dashboard_summary_handles_empty_workspace(client):
         "total_suites": 0, "total_cases": 0, "total_runs": 0,
         "passed_checks": 0, "failed_checks": 0, "pass_rate": 0,
     }
+
+
+
+def test_bulk_create_cases_imports_multiple_cases(client):
+    suite = client.post("/api/v1/suites", json={"name": "Bulk import suite"}).json()
+    response = client.post("/api/v1/cases/bulk", json={"cases": [
+        {"suite_id": suite["id"], "name": "Home page", "target_path": "/", "expected_status": 200},
+        {"suite_id": suite["id"], "name": "Login page", "target_path": "/login", "expected_status": 200},
+    ]})
+    assert response.status_code == 201
+    assert len(response.json()) == 2
+    assert len(client.get(f"/api/v1/cases?suite_id={suite['id']}").json()) == 2
+
+
+def test_bulk_create_cases_is_atomic_when_suite_is_missing(client):
+    suite = client.post("/api/v1/suites", json={"name": "Atomic import suite"}).json()
+    response = client.post("/api/v1/cases/bulk", json={"cases": [
+        {"suite_id": suite["id"], "name": "Valid case", "target_path": "/", "expected_status": 200},
+        {"suite_id": 999, "name": "Invalid suite case", "target_path": "/missing", "expected_status": 404},
+    ]})
+    assert response.status_code == 404
+    assert client.get(f"/api/v1/cases?suite_id={suite['id']}").json() == []
+
+
+def test_bulk_create_cases_rejects_empty_or_oversized_payload(client):
+    assert client.post("/api/v1/cases/bulk", json={"cases": []}).status_code == 422
+    assert client.post("/api/v1/cases/bulk", json={"cases": [
+        {"suite_id": 1, "name": f"Case {index}", "target_path": "/", "expected_status": 200}
+        for index in range(101)
+    ]}).status_code == 422

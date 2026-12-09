@@ -90,3 +90,8 @@ class RunOut(BaseModel):
     failed: int
     started_at: datetime
     results: list[ResultOut] = []
+
+
+
+class CaseBulkCreate(BaseModel):
+    cases: list[CaseCreate] = Field(min_length=1, max_length=100)
