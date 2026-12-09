@@ -1,4 +1,4 @@
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -18,6 +18,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<{ status: string }>("/health"),
   dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
+  coverageGaps: () => request<CoverageGap[]>("/api/v1/analytics/coverage-gaps"),
   suiteStability: (runs = 10) => request<SuiteStabilityMetric[]>(`/api/v1/analytics/suite-stability?runs_per_suite=${runs}`),
   failureCategoryAnalytics: () => request<FailureCategoryMetric[]>("/api/v1/analytics/failure-categories"),
   targetHostAnalytics: () => request<TargetHostMetric[]>("/api/v1/analytics/target-hosts"),

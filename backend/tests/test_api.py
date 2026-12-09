@@ -1085,3 +1085,24 @@ def test_suite_stability_uses_latest_completed_runs_and_excludes_running(client)
 
 def test_suite_stability_validates_window(client):
     assert client.get("/api/v1/analytics/suite-stability?runs_per_suite=0").status_code == 422
+
+
+def test_coverage_gaps_returns_only_cases_without_saved_results(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Coverage suite"}).json()
+    covered = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Covered", "target_path": "/", "expected_status": 200}).json()
+    uncovered = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Not covered", "target_path": "/health", "expected_status": 200}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0)
+        db.add(run); db.flush()
+        db.add(TestResult(run_id=run.id, case_id=covered["id"], case_name="Covered", status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""))
+        db.commit()
+    response = client.get(f"/api/v1/analytics/coverage-gaps?suite_id={suite['id']}")
+    assert response.status_code == 200 and [item["case_id"] for item in response.json()] == [uncovered["id"]]
+    assert response.json()[0]["suite_name"] == "Coverage suite"
+
+
+def test_coverage_gaps_validates_suite_filter_and_limit(client):
+    assert client.get("/api/v1/analytics/coverage-gaps?suite_id=0").status_code == 422
+    assert client.get("/api/v1/analytics/coverage-gaps?limit=0").status_code == 422
