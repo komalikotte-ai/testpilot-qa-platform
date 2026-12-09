@@ -4,6 +4,7 @@ export interface Suite {
   description: string;
   created_at: string;
   case_count: number;
+  labels: string[];
 }
 export interface TestCase {
   id: number;
