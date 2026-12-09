@@ -442,3 +442,25 @@ def test_run_history_can_filter_by_target_url(client):
 
 def test_run_target_filter_rejects_empty_query(client):
     assert client.get("/api/v1/runs?target_contains=").status_code == 422
+
+
+def test_duplicate_case_copies_definition_into_same_suite(client):
+    suite = client.post("/api/v1/suites", json={"name": "Case clone suite"}).json()
+    original = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Checkout request",
+        "description": "Validate checkout response", "target_path": "/checkout",
+        "expected_status": 201,
+    }).json()
+    response = client.post(f"/api/v1/cases/{original['id']}/duplicate")
+    assert response.status_code == 201
+    duplicate = response.json()
+    assert duplicate["id"] != original["id"]
+    assert duplicate["suite_id"] == original["suite_id"]
+    assert duplicate["name"] == "Checkout request (copy)"
+    assert duplicate["description"] == original["description"]
+    assert duplicate["target_path"] == original["target_path"]
+    assert duplicate["expected_status"] == original["expected_status"]
+
+
+def test_duplicate_case_returns_not_found_for_unknown_case(client):
+    assert client.post("/api/v1/cases/999/duplicate").status_code == 404
