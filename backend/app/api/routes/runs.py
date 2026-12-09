@@ -439,7 +439,7 @@ def retry_failed_with_attempt_history(
         select(TestRun).where(TestRun.id == retry_run.id).options(selectinload(TestRun.results))
     )
     return {
-        "run": RunOut.model_validate(saved).model_dump(mode="json"),
+        "run": RunOut.model_validate(saved, from_attributes=True).model_dump(mode="json"),
         "max_attempts": max_attempts,
         "attempts": attempt_output,
     }
