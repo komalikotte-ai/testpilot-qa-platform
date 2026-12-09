@@ -317,8 +317,14 @@ def test_dashboard_summary_aggregates_all_workspace_records(client):
     client.post("/api/v1/cases", json={
         "suite_id": second["id"], "name": "Case two", "target_path": "/", "expected_status": 200,
     })
-    client.post(f"/api/v1/suites/{first['id']}/runs", json={"target_url": "https://example.com"})
-    client.post(f"/api/v1/suites/{second['id']}/runs", json={"target_url": "https://example.com"})
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=first["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0),
+            TestRun(suite_id=second["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1),
+        ])
+        db.commit()
 
     response = client.get("/api/v1/analytics/summary")
 
@@ -327,9 +333,9 @@ def test_dashboard_summary_aggregates_all_workspace_records(client):
     assert data["total_suites"] == 2
     assert data["total_cases"] == 2
     assert data["total_runs"] == 2
-    assert data["passed_checks"] == 0
-    assert data["failed_checks"] == 0
-    assert data["pass_rate"] == 0
+    assert data["passed_checks"] == 1
+    assert data["failed_checks"] == 1
+    assert data["pass_rate"] == 50
 
 
 def test_dashboard_summary_handles_empty_workspace(client):
