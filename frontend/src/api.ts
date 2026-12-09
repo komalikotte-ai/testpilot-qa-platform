@@ -50,6 +50,7 @@ export const api = {
   bulkDeleteCases: (ids: number[]) =>
     request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
   searchResults: (status = "", caseName = "") => request<SearchResult[]>(`/api/v1/runs/results/search?${new URLSearchParams({ ...(status ? {status} : {}), ...(caseName.trim() ? {case_contains:caseName.trim()} : {}) }).toString()}`),
+  resultsCsvUrl: (status = "", caseName = "") => `${API}/api/v1/runs/results/export/csv?${new URLSearchParams({ ...(status ? {status} : {}), ...(caseName.trim() ? {case_contains:caseName.trim()} : {}) }).toString()}`,
   compareRuns: (first: number, second: number) => request<RunComparison>(`/api/v1/runs/compare?first_run_id=${first}&second_run_id=${second}`),
   runs: (limit = 50, offset = 0) => request<TestRun[]>(`/api/v1/runs?limit=${limit}&offset=${offset}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
