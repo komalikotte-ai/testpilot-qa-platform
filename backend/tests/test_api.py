@@ -1007,3 +1007,23 @@ def test_status_code_distribution_groups_actual_responses_and_failure_counts(cli
 
 def test_status_code_distribution_validates_limit(client):
     assert client.get("/api/v1/analytics/status-codes?limit=0").status_code == 422
+
+
+def test_target_host_analytics_groups_ports_and_schemes_by_hostname(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    suite = client.post("/api/v1/suites", json={"name": "Target host suite"}).json()
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=2, passed=2, failed=0),
+            TestRun(suite_id=suite["id"], target_url="http://example.com:8080", status="completed_with_failures", total=2, passed=1, failed=1),
+            TestRun(suite_id=suite["id"], target_url="https://other.example", status="completed", total=1, passed=1, failed=0),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/target-hosts")
+    example = next(item for item in response.json() if item["host"] == "example.com")
+    assert response.status_code == 200 and example["runs"] == 2 and example["failed_runs"] == 1
+    assert example["pass_rate"] == 75.0 and example["failed_run_rate"] == 50.0
+
+
+def test_target_host_analytics_validates_limit(client):
+    assert client.get("/api/v1/analytics/target-hosts?limit=0").status_code == 422

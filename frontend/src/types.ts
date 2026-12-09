@@ -96,3 +96,6 @@ export interface SlowCase { case_id:number; case_name:string; sample_count:numbe
 
 
 export interface StatusCodeMetric { actual_status:number|null; label:string; result_count:number; failed_count:number; share_percent:number; }
+
+
+export interface TargetHostMetric { host:string; runs:number; passed_checks:number; failed_checks:number; failed_runs:number; pass_rate:number; failed_run_rate:number; }
