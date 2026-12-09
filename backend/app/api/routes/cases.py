@@ -221,3 +221,53 @@ def export_case_history_csv(case_id: int, status_filter: str | None = Query(defa
     output.seek(0)
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="testpilot-case-{case_id}-history.csv"'})
+
+
+@router.get("/{case_id}/history/page")
+def paginated_case_execution_history(
+    case_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    status_filter: str | None = Query(default=None, alias="status", pattern="^(passed|failed)$"),
+    db: Session = Depends(get_db),
+):
+    """Return a bounded, filterable page of execution history for one case."""
+    from app.models.entities import TestResult, TestRun
+
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+
+    base_query = (
+        select(TestResult, TestRun)
+        .join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestResult.case_id == case_id)
+    )
+    if status_filter:
+        base_query = base_query.where(TestResult.status == status_filter)
+
+    total = db.scalar(
+        select(func.count()).select_from(base_query.subquery())
+    ) or 0
+    rows = db.execute(
+        base_query.order_by(TestRun.started_at.desc(), TestRun.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    items = [{
+        "run_id": run.id,
+        "started_at": run.started_at,
+        "target_url": run.target_url,
+        "run_status": run.status,
+        "status": result.status,
+        "expected_status": result.expected_status,
+        "actual_status": result.actual_status,
+        "duration_ms": result.duration_ms,
+        "error_message": result.error_message,
+    } for result, run in rows]
+    return {
+        "case_id": case_id,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "items": items,
+    }
