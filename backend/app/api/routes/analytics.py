@@ -162,3 +162,15 @@ def slowest_cases(
         "average_duration_ms": float(row.average_duration_ms or 0),
         "maximum_duration_ms": row.maximum_duration_ms,
     } for row in rows]
+
+
+@router.get("/status-codes")
+def status_code_distribution(limit: int = Query(default=12, ge=1, le=50), db: Session = Depends(get_db)):
+    from sqlalchemy import case
+    rows = db.execute(select(TestResult.actual_status, func.count(TestResult.id).label("result_count"),
+        func.sum(case((TestResult.status == "failed", 1), else_=0)).label("failed_count"))
+        .group_by(TestResult.actual_status).order_by(func.count(TestResult.id).desc()).limit(limit)).all()
+    total = sum(row.result_count for row in rows)
+    return [{"actual_status": row.actual_status, "label": str(row.actual_status) if row.actual_status is not None else "No response",
+        "result_count": row.result_count, "failed_count": int(row.failed_count or 0),
+        "share_percent": round(row.result_count / total * 100, 2) if total else 0} for row in rows]

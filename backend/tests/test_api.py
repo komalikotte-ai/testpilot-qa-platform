@@ -985,3 +985,25 @@ def test_suite_readiness_detects_duplicate_paths_and_missing_descriptions(client
 
 def test_suite_readiness_returns_not_found_for_unknown_suite(client):
     assert client.get("/api/v1/suites/999/readiness").status_code == 404
+
+
+def test_status_code_distribution_groups_actual_responses_and_failure_counts(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Status distribution suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=3, passed=1, failed=2)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=901, case_name="A", status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""),
+            TestResult(run_id=run.id, case_id=902, case_name="B", status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="500"),
+            TestResult(run_id=run.id, case_id=903, case_name="C", status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="500"),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/status-codes")
+    by_code = {item["label"]: item for item in response.json()}
+    assert response.status_code == 200 and by_code["500"]["result_count"] == 2
+    assert by_code["500"]["failed_count"] == 2 and by_code["500"]["share_percent"] == 66.67
+
+
+def test_status_code_distribution_validates_limit(client):
+    assert client.get("/api/v1/analytics/status-codes?limit=0").status_code == 422
