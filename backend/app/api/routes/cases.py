@@ -7,8 +7,8 @@ from io import StringIO
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models.entities import TestCase, TestSuite
-from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete
+from app.models.entities import TestCase, TestSuite, TestCaseOwner
+from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete, CaseOwnerUpdate
 
 router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
 
@@ -292,3 +292,38 @@ def paginated_case_execution_history(
         "offset": offset,
         "items": items,
     }
+
+
+@router.put("/{case_id}/owner")
+def assign_case_owner(case_id: int, payload: CaseOwnerUpdate, db: Session = Depends(get_db)):
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+    assignment = db.get(TestCaseOwner, case_id)
+    if assignment is None:
+        assignment = TestCaseOwner(case_id=case_id, owner=payload.owner)
+        db.add(assignment)
+    else:
+        assignment.owner = payload.owner
+    db.commit()
+    db.refresh(assignment)
+    return {"case_id": assignment.case_id, "owner": assignment.owner, "assigned_at": assignment.assigned_at}
+
+
+@router.get("/{case_id}/owner")
+def get_case_owner(case_id: int, db: Session = Depends(get_db)):
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+    assignment = db.get(TestCaseOwner, case_id)
+    if assignment is None:
+        return {"case_id": case_id, "owner": None, "assigned_at": None}
+    return {"case_id": assignment.case_id, "owner": assignment.owner, "assigned_at": assignment.assigned_at}
+
+
+@router.delete("/{case_id}/owner", status_code=status.HTTP_204_NO_CONTENT)
+def remove_case_owner(case_id: int, db: Session = Depends(get_db)):
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+    assignment = db.get(TestCaseOwner, case_id)
+    if assignment is not None:
+        db.delete(assignment)
+        db.commit()
