@@ -1106,3 +1106,55 @@ def test_coverage_gaps_returns_only_cases_without_saved_results(client):
 def test_coverage_gaps_validates_suite_filter_and_limit(client):
     assert client.get("/api/v1/analytics/coverage-gaps?suite_id=0").status_code == 422
     assert client.get("/api/v1/analytics/coverage-gaps?limit=0").status_code == 422
+
+
+def test_export_run_as_junit_xml_includes_pass_and_failure_cases(client):
+    from xml.etree import ElementTree
+
+    from app.db.session import SessionLocal
+    from app.models.entities import TestSuite, TestRun, TestResult
+
+    db = SessionLocal()
+    suite = TestSuite(name="JUnit export suite")
+    db.add(suite)
+    db.flush()
+    run = TestRun(
+        suite_id=suite.id, target_url="https://example.com",
+        status="completed_with_failures", total=2, passed=1, failed=1,
+    )
+    db.add(run)
+    db.flush()
+    db.add_all([
+        TestResult(
+            run_id=run.id, case_id=1, case_name="Homepage",
+            status="passed", expected_status=200, actual_status=200, duration_ms=120,
+        ),
+        TestResult(
+            run_id=run.id, case_id=2, case_name="Checkout",
+            status="failed", expected_status=200, actual_status=500,
+            duration_ms=350, error_message="Unexpected server error",
+        ),
+    ])
+    run_id = run.id
+    db.commit()
+    db.close()
+
+    response = client.get(f"/api/v1/runs/{run_id}/export/junit")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/xml")
+    assert f'testpilot-run-{run_id}.xml' in response.headers["content-disposition"]
+    report = ElementTree.fromstring(response.content)
+    test_suite = report.find("testsuite")
+    assert test_suite is not None
+    assert test_suite.attrib["tests"] == "2"
+    assert test_suite.attrib["failures"] == "1"
+    assert test_suite.find("testcase[@name='Homepage']") is not None
+    failure_case = test_suite.find("testcase[@name='Checkout']")
+    assert failure_case is not None
+    assert failure_case.find("failure").attrib["message"] == "Unexpected server error"
+
+
+def test_export_junit_xml_returns_404_for_unknown_run(client):
+    response = client.get("/api/v1/runs/999999/export/junit")
+    assert response.status_code == 404
