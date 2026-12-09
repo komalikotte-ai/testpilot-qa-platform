@@ -20,6 +20,8 @@ export const api = {
   suites: () => request<Suite[]>("/api/v1/suites"),
   createSuite: (data: { name: string; description: string }) =>
     request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
+  updateSuite: (id: number, data: { name?: string; description?: string }) =>
+    request<Suite>(`/api/v1/suites/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteSuite: (id: number) =>
     request<void>(`/api/v1/suites/${id}`, { method: "DELETE" }),
   cases: (suiteId?: number) =>
