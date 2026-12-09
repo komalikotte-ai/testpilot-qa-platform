@@ -1,4 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+import csv
+from io import StringIO
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
@@ -86,4 +89,40 @@ def rerun_execution(run_id: int, db: Session = Depends(get_db)):
     db.commit()
     return db.scalar(
         select(TestRun).where(TestRun.id == new_run.id).options(selectinload(TestRun.results))
+    )
+
+
+
+@router.get("/runs/export/csv")
+def export_run_history_csv(db: Session = Depends(get_db)):
+    records = db.scalars(
+        select(TestRun).options(selectinload(TestRun.results)).order_by(TestRun.id.desc())
+    ).all()
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "run_id", "suite_id", "target_url", "status", "total",
+        "passed", "failed", "started_at", "case_id", "case_name",
+        "case_status", "expected_status", "actual_status", "duration_ms", "error_message",
+    ])
+    for run in records:
+        if not run.results:
+            writer.writerow([
+                run.id, run.suite_id, run.target_url, run.status, run.total,
+                run.passed, run.failed, run.started_at.isoformat(), "", "", "", "", "", "", "",
+            ])
+            continue
+        for result in run.results:
+            writer.writerow([
+                run.id, run.suite_id, run.target_url, run.status, run.total,
+                run.passed, run.failed, run.started_at.isoformat(), result.case_id,
+                result.case_name, result.status, result.expected_status,
+                result.actual_status if result.actual_status is not None else "",
+                result.duration_ms, result.error_message,
+            ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="testpilot-run-history.csv"'},
     )
