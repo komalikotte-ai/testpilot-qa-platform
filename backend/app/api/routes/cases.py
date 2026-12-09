@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.entities import TestCase, TestSuite
@@ -13,11 +13,23 @@ def list_cases(
     suite_id: int | None = None,
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of cases to return."),
     offset: int = Query(default=0, ge=0, description="Number of cases to skip."),
+    search: str | None = Query(default=None, min_length=1, max_length=160),
+    expected_status: int | None = Query(default=None, ge=100, le=599),
     db: Session = Depends(get_db),
 ):
     query = select(TestCase).order_by(TestCase.id.desc())
     if suite_id is not None:
         query = query.where(TestCase.suite_id == suite_id)
+    if search:
+        term = search.strip().lower()
+        if term:
+            query = query.where(
+                func.lower(TestCase.name).contains(term)
+                | func.lower(TestCase.description).contains(term)
+                | func.lower(TestCase.target_path).contains(term)
+            )
+    if expected_status is not None:
+        query = query.where(TestCase.expected_status == expected_status)
     query = query.limit(limit).offset(offset)
     return db.scalars(query).all()
 

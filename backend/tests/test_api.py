@@ -114,3 +114,42 @@ def test_collection_pagination_rejects_invalid_bounds(client):
     assert client.get("/api/v1/suites?limit=0").status_code == 422
     assert client.get("/api/v1/cases?offset=-1").status_code == 422
     assert client.get("/api/v1/runs?limit=101").status_code == 422
+
+
+
+def test_case_search_matches_name_description_and_path(client):
+    suite = client.post("/api/v1/suites", json={"name": "Search suite"}).json()
+    examples = [
+        {"name": "Login page", "description": "Authentication screen", "target_path": "/login", "expected_status": 200},
+        {"name": "Checkout page", "description": "Payment flow", "target_path": "/checkout", "expected_status": 201},
+        {"name": "Profile endpoint", "description": "User account", "target_path": "/profile", "expected_status": 200},
+    ]
+    for case in examples:
+        response = client.post("/api/v1/cases", json={"suite_id": suite["id"], **case})
+        assert response.status_code == 201
+
+    by_name = client.get(f"/api/v1/cases?suite_id={suite['id']}&search=LOGIN")
+    by_description = client.get(f"/api/v1/cases?suite_id={suite['id']}&search=payment")
+    by_path = client.get(f"/api/v1/cases?suite_id={suite['id']}&search=/profile")
+    assert [item["name"] for item in by_name.json()] == ["Login page"]
+    assert [item["name"] for item in by_description.json()] == ["Checkout page"]
+    assert [item["name"] for item in by_path.json()] == ["Profile endpoint"]
+
+
+def test_case_filter_by_expected_status_combines_with_search_and_pagination(client):
+    suite = client.post("/api/v1/suites", json={"name": "Status filter suite"}).json()
+    for name, status_code in (("Home", 200), ("Login", 200), ("Checkout", 201)):
+        client.post("/api/v1/cases", json={
+            "suite_id": suite["id"], "name": name, "target_path": "/", "expected_status": status_code,
+        })
+
+    response = client.get(
+        f"/api/v1/cases?suite_id={suite['id']}&search=o&expected_status=200&limit=1&offset=0"
+    )
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["name"] == "Login"
+
+
+def test_case_search_rejects_invalid_expected_status(client):
+    assert client.get("/api/v1/cases?expected_status=99").status_code == 422
