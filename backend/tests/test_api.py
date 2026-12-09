@@ -1027,3 +1027,25 @@ def test_target_host_analytics_groups_ports_and_schemes_by_hostname(client):
 
 def test_target_host_analytics_validates_limit(client):
     assert client.get("/api/v1/analytics/target-hosts?limit=0").status_code == 422
+
+
+def test_failure_category_analytics_classifies_timeout_server_and_client_errors(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Failure categories suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=3, passed=0, failed=3)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=1001, case_name="Timeout", status="failed", expected_status=200, actual_status=None, duration_ms=1000, error_message="Navigation timeout"),
+            TestResult(run_id=run.id, case_id=1002, case_name="Server", status="failed", expected_status=200, actual_status=503, duration_ms=20, error_message="HTTP 503"),
+            TestResult(run_id=run.id, case_id=1003, case_name="Client", status="failed", expected_status=200, actual_status=404, duration_ms=20, error_message="HTTP 404"),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/failure-categories")
+    by_category = {item["category"]: item for item in response.json()}
+    assert response.status_code == 200 and by_category["timeout"]["failure_count"] == 1
+    assert by_category["server_error"]["failure_count"] == 1 and by_category["client_error"]["failure_count"] == 1
+
+
+def test_failure_category_analytics_validates_limit(client):
+    assert client.get("/api/v1/analytics/failure-categories?limit=0").status_code == 422
