@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.db.session import get_db
 from app.models.entities import TestSuite, TestCase
-from app.schemas.contracts import SuiteCreate, SuiteUpdate, SuiteOut
+from app.schemas.contracts import SuiteCreate, SuiteUpdate, SuiteOut, CaseCreate
 
 router = APIRouter(prefix="/api/v1/suites", tags=["Test Suites"])
 
@@ -93,3 +93,45 @@ def duplicate_suite(suite_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(duplicate)
     return serialize_suite(db, duplicate)
+
+
+@router.get("/{suite_id}/export/json")
+def export_suite_json(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    return {
+        "format": "testpilot-suite-v1",
+        "suite": {"name": suite.name, "description": suite.description},
+        "cases": [
+            {"name": case.name, "description": case.description,
+             "target_path": case.target_path, "expected_status": case.expected_status}
+            for case in suite.cases
+        ],
+    }
+
+
+@router.post("/import/json", status_code=status.HTTP_201_CREATED)
+def import_suite_json(payload: dict = Body(...), db: Session = Depends(get_db)):
+    if payload.get("format") != "testpilot-suite-v1":
+        raise HTTPException(422, "Unsupported suite backup format")
+    try:
+        suite_data = SuiteCreate(**payload.get("suite", {}))
+        raw_cases = payload.get("cases")
+        if not isinstance(raw_cases, list) or len(raw_cases) > 100:
+            raise ValueError("Backup must contain between 0 and 100 cases")
+        validated_cases = [
+            CaseCreate(suite_id=1, **case) for case in raw_cases
+        ]
+    except Exception as exc:
+        raise HTTPException(422, f"Invalid suite backup: {str(exc)}") from exc
+    suite = TestSuite(**suite_data.model_dump())
+    db.add(suite)
+    db.flush()
+    for case in validated_cases:
+        values = case.model_dump()
+        values["suite_id"] = suite.id
+        db.add(TestCase(**values))
+    db.commit()
+    db.refresh(suite)
+    return serialize_suite(db, suite)

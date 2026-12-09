@@ -696,3 +696,34 @@ def test_case_execution_history_lists_saved_results_newest_first(client):
 
 def test_case_history_returns_not_found_for_unknown_case(client):
     assert client.get("/api/v1/cases/999/history").status_code == 404
+
+
+def test_suite_json_export_contains_suite_definition_and_cases(client):
+    suite = client.post("/api/v1/suites", json={"name": "Backup suite", "description": "Exportable"}).json()
+    client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Homepage", "description": "Smoke", "target_path": "/", "expected_status": 200})
+    response = client.get(f"/api/v1/suites/{suite['id']}/export/json")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["format"] == "testpilot-suite-v1"
+    assert data["suite"]["name"] == "Backup suite"
+    assert data["cases"][0]["name"] == "Homepage"
+
+
+def test_suite_json_import_restores_suite_and_cases(client):
+    payload = {"format": "testpilot-suite-v1", "suite": {"name": "Restored suite", "description": "From backup"},
+               "cases": [{"name": "Login", "description": "Login smoke", "target_path": "/login", "expected_status": 200}]}
+    response = client.post("/api/v1/suites/import/json", json=payload)
+    assert response.status_code == 201
+    suite = response.json()
+    cases = client.get(f"/api/v1/cases?suite_id={suite['id']}").json()
+    assert suite["name"] == "Restored suite"
+    assert len(cases) == 1 and cases[0]["name"] == "Login"
+
+
+def test_suite_json_import_rejects_invalid_backup_without_partial_suite(client):
+    response = client.post("/api/v1/suites/import/json", json={
+        "format": "testpilot-suite-v1", "suite": {"name": "Bad backup"},
+        "cases": [{"name": "Invalid", "target_path": "not-a-path", "expected_status": 200}],
+    })
+    assert response.status_code == 422
+    assert client.get("/api/v1/suites").json() == []
