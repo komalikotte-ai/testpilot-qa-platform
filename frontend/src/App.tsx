@@ -19,6 +19,11 @@ export default function App() {
   const [expectedStatus, setExpectedStatus] = useState(200);
   const [caseSearch, setCaseSearch] = useState("");
   const [caseStatusFilter, setCaseStatusFilter] = useState("all");
+  const [editingCaseId, setEditingCaseId] = useState<number | null>(null);
+  const [editCaseName, setEditCaseName] = useState("");
+  const [editCaseDescription, setEditCaseDescription] = useState("");
+  const [editCasePath, setEditCasePath] = useState("/");
+  const [editExpectedStatus, setEditExpectedStatus] = useState(200);
   const [targetUrl, setTargetUrl] = useState("https://example.com");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,6 +82,24 @@ export default function App() {
       target_path: casePath, expected_status: expectedStatus,
     }), "Test case created.");
     setCaseName(""); setCaseDescription("");
+  }
+
+  function startCaseEdit(item: TestCase) {
+    setEditingCaseId(item.id);
+    setEditCaseName(item.name);
+    setEditCaseDescription(item.description);
+    setEditCasePath(item.target_path);
+    setEditExpectedStatus(item.expected_status);
+  }
+
+  function saveCaseEdit(event: FormEvent) {
+    event.preventDefault();
+    if (editingCaseId === null) return;
+    void perform(() => api.updateCase(editingCaseId, {
+      name: editCaseName, description: editCaseDescription,
+      target_path: editCasePath, expected_status: editExpectedStatus,
+    }), "Test case updated.");
+    setEditingCaseId(null);
   }
 
   function runSuite() {
@@ -153,7 +176,7 @@ export default function App() {
             </section>
             <section className="panel"><PanelTitle title="Test cases" subtitle={selectedSuite ? `${visibleCases.length} of ${selectedCases.length} case(s) shown` : "Select a suite to view cases"} />
               {selectedCases.length > 0 && <div className="case-filters"><input aria-label="Search test cases" placeholder="Search name, description, or path…" value={caseSearch} onChange={(e) => setCaseSearch(e.target.value)} /><select aria-label="Filter by expected status" value={caseStatusFilter} onChange={(e) => setCaseStatusFilter(e.target.value)}><option value="all">All expected statuses</option><option value="200">HTTP 200</option><option value="201">HTTP 201</option><option value="204">HTTP 204</option><option value="301">HTTP 301</option><option value="400">HTTP 400</option><option value="401">HTTP 401</option><option value="403">HTTP 403</option><option value="404">HTTP 404</option><option value="500">HTTP 500</option></select></div>}
-              {selectedCases.length === 0 ? <Empty title="No test cases" text="Add a case to the selected suite." /> : visibleCases.length === 0 ? <Empty title="No matching cases" text="Change the search term or expected status filter." /> : <div className="case-list">{visibleCases.map((item) => <div className="case-row" key={item.id}><div className="case-check">✓</div><div className="case-info"><strong>{item.name}</strong><span>{item.target_path} · expects HTTP {item.expected_status}</span></div><button className="icon-btn danger" title="Delete case" onClick={() => void perform(() => api.deleteCase(item.id), "Test case deleted.")}>×</button></div>)}</div>}
+              {selectedCases.length === 0 ? <Empty title="No test cases" text="Add a case to the selected suite." /> : visibleCases.length === 0 ? <Empty title="No matching cases" text="Change the search term or expected status filter." /> : <div className="case-list">{visibleCases.map((item) => <div className="case-row case-row-editable" key={item.id}><div className="case-check">✓</div>{editingCaseId === item.id ? <form className="case-edit-form" onSubmit={saveCaseEdit}><input aria-label="Case name" value={editCaseName} onChange={(e) => setEditCaseName(e.target.value)} required minLength={2} /><input aria-label="Case description" value={editCaseDescription} onChange={(e) => setEditCaseDescription(e.target.value)} placeholder="Description" /><div className="case-edit-fields"><input aria-label="Target path" value={editCasePath} onChange={(e) => setEditCasePath(e.target.value)} required /><input aria-label="Expected HTTP status" type="number" min={100} max={599} value={editExpectedStatus} onChange={(e) => setEditExpectedStatus(Number(e.target.value))} /></div><div className="case-edit-actions"><button className="small-btn" type="submit" disabled={busy}>Save</button><button className="small-btn muted" type="button" onClick={() => setEditingCaseId(null)}>Cancel</button></div></form> : <><div className="case-info"><strong>{item.name}</strong><span>{item.target_path} · expects HTTP {item.expected_status}</span></div><button className="small-btn" onClick={() => startCaseEdit(item)}>Edit</button><button className="icon-btn danger" title="Delete case" onClick={() => void perform(() => api.deleteCase(item.id), "Test case deleted.")}>×</button></>}</div>)}</div>}
             </section>
           </div>}
 
