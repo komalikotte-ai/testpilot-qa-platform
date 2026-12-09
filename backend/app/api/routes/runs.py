@@ -6,7 +6,7 @@ from io import StringIO
 from sqlalchemy import select, case as sql_case
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
-from app.models.entities import TestSuite, TestCase, TestRun, TestResult, TestAttempt, TestCasePriority
+from app.models.entities import TestSuite, TestCase, TestRun, TestResult, TestAttempt, TestCasePriority, TestRunNote
 from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete
 from app.services.execution import execute_case
 
@@ -472,3 +472,40 @@ def list_run_attempts(run_id: int, db: Session = Depends(get_db)):
         "error_message": item.error_message,
         "created_at": item.created_at,
     } for item in records]
+
+
+@router.post("/runs/{run_id}/notes", status_code=status.HTTP_201_CREATED)
+def create_run_note(run_id: int, payload: RunNoteCreate, db: Session = Depends(get_db)):
+    if not db.get(TestRun, run_id):
+        raise HTTPException(404, "Test run not found")
+    note = TestRunNote(run_id=run_id, body=payload.body.strip(), author=payload.author.strip())
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return {
+        "id": note.id, "run_id": note.run_id, "body": note.body,
+        "author": note.author, "created_at": note.created_at, "updated_at": note.updated_at,
+    }
+
+
+@router.get("/runs/{run_id}/notes")
+def list_run_notes(run_id: int, db: Session = Depends(get_db)):
+    if not db.get(TestRun, run_id):
+        raise HTTPException(404, "Test run not found")
+    notes = db.scalars(
+        select(TestRunNote).where(TestRunNote.run_id == run_id)
+        .order_by(TestRunNote.created_at, TestRunNote.id)
+    ).all()
+    return [{
+        "id": note.id, "run_id": note.run_id, "body": note.body,
+        "author": note.author, "created_at": note.created_at, "updated_at": note.updated_at,
+    } for note in notes]
+
+
+@router.delete("/runs/{run_id}/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_run_note(run_id: int, note_id: int, db: Session = Depends(get_db)):
+    note = db.get(TestRunNote, note_id)
+    if not note or note.run_id != run_id:
+        raise HTTPException(404, "Run note not found")
+    db.delete(note)
+    db.commit()
