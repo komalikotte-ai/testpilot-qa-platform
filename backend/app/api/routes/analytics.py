@@ -313,3 +313,13 @@ def suite_comparison(first_suite_id:int=Query(ge=1),second_suite_id:int=Query(ge
 def slow_executions(threshold_ms:int=Query(default=3000,ge=1,le=120000),limit:int=Query(default=50,ge=1,le=200),db:Session=Depends(get_db)):
     rows=db.execute(select(TestResult,TestRun.suite_id,TestRun.id,TestRun.started_at).join(TestRun,TestResult.run_id==TestRun.id).where(TestResult.duration_ms>=threshold_ms).order_by(TestResult.duration_ms.desc()).limit(limit)).all()
     return [{"run_id":rid,"suite_id":sid,"case_id":r.case_id,"case_name":r.case_name,"duration_ms":r.duration_ms,"status":r.status,"started_at":at,"threshold_ms":threshold_ms} for r,sid,rid,at in rows]
+
+
+@router.get("/recent-failures")
+def recent_failures(limit:int=Query(default=50,ge=1,le=200),offset:int=Query(default=0,ge=0),suite_id:int|None=Query(default=None,ge=1),case_contains:str|None=Query(default=None,min_length=1,max_length=160),db:Session=Depends(get_db)):
+    q=select(TestResult,TestRun).join(TestRun,TestResult.run_id==TestRun.id).where(TestResult.status=="failed")
+    if suite_id is not None:q=q.where(TestRun.suite_id==suite_id)
+    if case_contains and case_contains.strip():q=q.where(TestResult.case_name.ilike("%"+case_contains.strip()+"%"))
+    total=db.scalar(select(func.count()).select_from(q.subquery())) or 0
+    rows=db.execute(q.order_by(TestRun.started_at.desc(),TestResult.id.desc()).limit(limit).offset(offset)).all()
+    return {"total":total,"limit":limit,"offset":offset,"items":[{"run_id":run.id,"suite_id":run.suite_id,"target_url":run.target_url,"started_at":run.started_at,"case_id":r.case_id,"case_name":r.case_name,"expected_status":r.expected_status,"actual_status":r.actual_status,"duration_ms":r.duration_ms,"error_message":r.error_message} for r,run in rows]}
