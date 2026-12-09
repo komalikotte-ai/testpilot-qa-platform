@@ -37,6 +37,8 @@ export const api = {
     request<TestCase>(`/api/v1/cases/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCase: (id: number) =>
     request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),
+  bulkDeleteCases: (ids: number[]) =>
+    request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
   runs: () => request<TestRun[]>("/api/v1/runs"),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
   execute: (suiteId: number, target_url: string) =>
