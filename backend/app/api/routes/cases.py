@@ -20,6 +20,7 @@ def list_cases(
     offset: int = Query(default=0, ge=0, description="Number of cases to skip."),
     search: str | None = Query(default=None, min_length=1, max_length=160),
     expected_status: int | None = Query(default=None, ge=100, le=599),
+    tag: str | None = Query(default=None, min_length=1, max_length=40),
     db: Session = Depends(get_db),
 ):
     query = select(TestCase).order_by(TestCase.id.desc())
@@ -35,6 +36,9 @@ def list_cases(
             )
     if expected_status is not None:
         query = query.where(TestCase.expected_status == expected_status)
+    if tag:
+        from app.models.entities import TestCaseTag
+        query = query.join(TestCaseTag, TestCaseTag.case_id == TestCase.id).where(TestCaseTag.name == tag.strip().lower())
     query = query.limit(limit).offset(offset)
     return db.scalars(query).all()
 
@@ -43,9 +47,10 @@ def list_cases(
 def create_case(payload: CaseCreate, db: Session = Depends(get_db)):
     if not db.get(TestSuite, payload.suite_id):
         raise HTTPException(404, "Test suite not found")
-    data = payload.model_dump(exclude={"priority"})
+    data = payload.model_dump(exclude={"priority", "tags"})
     case = TestCase(**data)
     case.priority = payload.priority
+    case.tags = payload.tags
     db.add(case)
     db.commit()
     db.refresh(case)
@@ -59,10 +64,13 @@ def update_case(case_id: int, payload: CaseUpdate, db: Session = Depends(get_db)
         raise HTTPException(404, "Test case not found")
     updates = payload.model_dump(exclude_unset=True)
     priority = updates.pop("priority", None)
+    tags = updates.pop("tags", None)
     for key, value in updates.items():
         setattr(case, key, value)
     if priority is not None:
         case.priority = priority
+    if tags is not None:
+        case.tags = tags
     db.commit()
     db.refresh(case)
     return case
@@ -88,8 +96,9 @@ def bulk_create_cases(payload: CaseBulkCreate, db: Session = Depends(get_db)):
 
     created = []
     for item in payload.cases:
-        case = TestCase(**item.model_dump(exclude={"priority"}))
+        case = TestCase(**item.model_dump(exclude={"priority", "tags"}))
         case.priority = item.priority
+        case.tags = item.tags
         created.append(case)
     db.add_all(created)
     db.commit()
@@ -124,6 +133,7 @@ def duplicate_case(case_id: int, db: Session = Depends(get_db)):
         target_path=original.target_path,
         expected_status=original.expected_status,
         priority=original.priority,
+        tags=original.tags,
     )
     db.add(duplicate)
     db.commit()
