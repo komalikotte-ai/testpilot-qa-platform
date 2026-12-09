@@ -1,4 +1,4 @@
-import type { Suite, TestCase, TestRun, DashboardSummary } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -18,11 +18,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<{ status: string }>("/health"),
   dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
-  suites: () => request<Suite[]>("/api/v1/suites"),
+  suiteAnalytics: () => request<SuiteAnalytics[]>("/api/v1/analytics/suites"),
+  runTrend: (days = 14) => request<RunTrendPoint[]>(`/api/v1/analytics/trend?days=${days}`),
+  suites: (search = "") => request<Suite[]>(`/api/v1/suites${search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ""}`),
   createSuite: (data: { name: string; description: string }) =>
     request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
   updateSuite: (id: number, data: { name?: string; description?: string }) =>
     request<Suite>(`/api/v1/suites/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  exportSuiteUrl: (id: number) => `${API}/api/v1/suites/${id}/export/json`,
+  importSuiteJson: (payload: unknown) => request<Suite>("/api/v1/suites/import/json", { method: "POST", body: JSON.stringify(payload) }),
   duplicateSuite: (id: number) =>
     request<Suite>(`/api/v1/suites/${id}/duplicate`, { method: "POST" }),
   deleteSuite: (id: number) =>
@@ -31,17 +35,23 @@ export const api = {
     request<TestCase[]>(`/api/v1/cases${suiteId ? `?suite_id=${suiteId}` : ""}`),
   createCase: (data: { suite_id: number; name: string; description: string; target_path: string; expected_status: number }) =>
     request<TestCase>("/api/v1/cases", { method: "POST", body: JSON.stringify(data) }),
+  importCasesCsv: (content: string, suiteId?: number) => request<TestCase[]>(`/api/v1/cases/import-csv${suiteId ? `?suite_id=${suiteId}` : ""}`, { method: "POST", headers: { "Content-Type": "text/csv" }, body: content }),
   bulkCreateCases: (cases: Array<{ suite_id: number; name: string; description?: string; target_path: string; expected_status: number }>) =>
     request<TestCase[]>("/api/v1/cases/bulk", { method: "POST", body: JSON.stringify({ cases }) }),
+  caseHistory: (id: number) => request<Array<{run_id:number;started_at:string;target_url:string;run_status:string;status:string;expected_status:number;actual_status:number|null;duration_ms:number;error_message:string}>>(`/api/v1/cases/${id}/history`),
+  duplicateCase: (id: number) => request<TestCase>(`/api/v1/cases/${id}/duplicate`, { method: "POST" }),
   updateCase: (id: number, data: Partial<Pick<TestCase, "name" | "description" | "target_path" | "expected_status">>) =>
     request<TestCase>(`/api/v1/cases/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCase: (id: number) =>
     request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),
   bulkDeleteCases: (ids: number[]) =>
     request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
-  runs: () => request<TestRun[]>("/api/v1/runs"),
+  compareRuns: (first: number, second: number) => request<RunComparison>(`/api/v1/runs/compare?first_run_id=${first}&second_run_id=${second}`),
+  runs: (limit = 50, offset = 0) => request<TestRun[]>(`/api/v1/runs?limit=${limit}&offset=${offset}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
+  rerunFailed: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun-failed`, { method: "POST" }),
   deleteRun: (runId: number) => request<void>(`/api/v1/runs/${runId}`, { method: "DELETE" }),
+  executeSelected: (suiteId: number, caseIds: number[], target_url: string) => request<TestRun>(`/api/v1/suites/${suiteId}/runs/selected`, { method: "POST", body: JSON.stringify({ case_ids: caseIds, target_url }) }),
   execute: (suiteId: number, target_url: string) =>
     request<TestRun>(`/api/v1/suites/${suiteId}/runs`, { method: "POST", body: JSON.stringify({ target_url }) }),
 };

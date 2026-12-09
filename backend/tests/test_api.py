@@ -425,3 +425,343 @@ def test_delete_run_removes_run_and_saved_results(client):
 
 def test_delete_run_returns_not_found_for_unknown_id(client):
     assert client.delete("/api/v1/runs/999").status_code == 404
+
+
+def test_run_history_can_filter_by_target_url(client):
+    suite = client.post("/api/v1/suites", json={"name": "Target filter suite"}).json()
+    for target in ("https://staging.example.com", "https://preview.example.org"):
+        response = client.post(
+            f"/api/v1/suites/{suite['id']}/runs", json={"target_url": target}
+        )
+        assert response.status_code == 201
+    response = client.get("/api/v1/runs?target_contains=staging")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["target_url"] == "https://staging.example.com"
+
+
+def test_run_target_filter_rejects_empty_query(client):
+    assert client.get("/api/v1/runs?target_contains=").status_code == 422
+
+
+def test_duplicate_case_copies_definition_into_same_suite(client):
+    suite = client.post("/api/v1/suites", json={"name": "Case clone suite"}).json()
+    original = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Checkout request",
+        "description": "Validate checkout response", "target_path": "/checkout",
+        "expected_status": 201,
+    }).json()
+    response = client.post(f"/api/v1/cases/{original['id']}/duplicate")
+    assert response.status_code == 201
+    duplicate = response.json()
+    assert duplicate["id"] != original["id"]
+    assert duplicate["suite_id"] == original["suite_id"]
+    assert duplicate["name"] == "Checkout request (copy)"
+    assert duplicate["description"] == original["description"]
+    assert duplicate["target_path"] == original["target_path"]
+    assert duplicate["expected_status"] == original["expected_status"]
+
+
+def test_duplicate_case_returns_not_found_for_unknown_case(client):
+    assert client.post("/api/v1/cases/999/duplicate").status_code == 404
+
+
+def test_export_cases_csv_includes_header_and_case_fields(client):
+    suite = client.post("/api/v1/suites", json={"name": "Case export suite"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Landing page", "description": "Public entry",
+        "target_path": "/", "expected_status": 200,
+    })
+    response = client.get(f"/api/v1/cases/export/csv?suite_id={suite['id']}")
+    assert response.status_code == 200
+    assert "text/csv" in response.headers["content-type"]
+    assert "case_id,suite_id,name,description,target_path,expected_status,created_at" in response.text
+    assert "Landing page" in response.text
+    assert "Public entry" in response.text
+
+
+def test_export_cases_csv_can_export_all_suites(client):
+    suite = client.post("/api/v1/suites", json={"name": "All cases export"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Global export case",
+        "target_path": "/", "expected_status": 200,
+    })
+    response = client.get("/api/v1/cases/export/csv")
+    assert response.status_code == 200
+    assert "Global export case" in response.text
+
+
+def test_suite_analytics_reports_counts_and_pass_rate(client, monkeypatch):
+    from app.api.routes import runs as runs_route
+    from app.models.entities import TestRun
+    from app.db.session import SessionLocal
+
+    suite = client.post("/api/v1/suites", json={"name": "Analytics suite"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Case one", "target_path": "/", "expected_status": 200,
+    })
+    with SessionLocal() as db:
+        db.add(TestRun(suite_id=suite["id"], target_url="https://example.com",
+                       status="completed_with_failures", total=2, passed=1, failed=1))
+        db.commit()
+
+    response = client.get("/api/v1/analytics/suites")
+    assert response.status_code == 200
+    row = next(item for item in response.json() if item["suite_id"] == suite["id"])
+    assert row["total_cases"] == 1
+    assert row["total_runs"] == 1
+    assert row["passed_checks"] == 1
+    assert row["failed_checks"] == 1
+    assert row["pass_rate"] == 50.0
+
+
+def test_suite_analytics_returns_empty_list_without_suites(client):
+    assert client.get("/api/v1/analytics/suites").json() == []
+
+
+def test_compare_runs_reports_case_status_and_duration_changes(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+
+    suite = client.post("/api/v1/suites", json={"name": "Comparison suite"}).json()
+    with SessionLocal() as db:
+        first = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0)
+        second = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add_all([first, second])
+        db.flush()
+        db.add_all([
+            TestResult(run_id=first.id, case_id=77, case_name="Homepage", status="passed", expected_status=200, actual_status=200, duration_ms=120, error_message=""),
+            TestResult(run_id=second.id, case_id=77, case_name="Homepage", status="failed", expected_status=200, actual_status=500, duration_ms=240, error_message="Unexpected status"),
+        ])
+        db.commit()
+        first_id, second_id = first.id, second.id
+
+    response = client.get(f"/api/v1/runs/compare?first_run_id={first_id}&second_run_id={second_id}")
+    assert response.status_code == 200
+    item = response.json()["cases"][0]
+    assert item["case_name"] == "Homepage"
+    assert item["first_status"] == "passed"
+    assert item["second_status"] == "failed"
+    assert item["first_duration_ms"] == 120
+    assert item["second_duration_ms"] == 240
+    assert item["status_changed"] is True
+
+
+def test_compare_runs_rejects_same_or_missing_run_ids(client):
+    assert client.get("/api/v1/runs/compare?first_run_id=1&second_run_id=1").status_code == 422
+    assert client.get("/api/v1/runs/compare?first_run_id=1&second_run_id=2").status_code == 404
+
+
+def test_execution_trend_returns_daily_buckets_for_requested_window(client):
+    from datetime import datetime, timedelta, timezone
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+
+    suite = client.post("/api/v1/suites", json={"name": "Trend suite"}).json()
+    today = datetime.now(timezone.utc).date()
+    with SessionLocal() as db:
+        db.add(TestRun(
+            suite_id=suite["id"], target_url="https://example.com", status="completed",
+            total=3, passed=2, failed=1,
+            started_at=datetime.combine(today, datetime.min.time(), tzinfo=timezone.utc),
+        ))
+        db.commit()
+
+    response = client.get("/api/v1/analytics/trend?days=3")
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 3
+    assert rows[-1]["date"] == today.isoformat()
+    assert rows[-1]["runs"] == 1
+    assert rows[-1]["passed_checks"] == 2
+    assert rows[-1]["failed_checks"] == 1
+    assert rows[-1]["pass_rate"] == 66.67
+
+
+def test_execution_trend_validates_requested_window(client):
+    assert client.get("/api/v1/analytics/trend?days=0").status_code == 422
+    assert client.get("/api/v1/analytics/trend?days=91").status_code == 422
+
+
+def test_rerun_failed_executes_only_cases_that_failed_previously(client, monkeypatch):
+    from app.api.routes import runs as runs_route
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+
+    suite = client.post("/api/v1/suites", json={"name": "Retry failed suite"}).json()
+    case_ids = []
+    for name in ("Previously passed", "Previously failed"):
+        case_ids.append(client.post("/api/v1/cases", json={
+            "suite_id": suite["id"], "name": name, "target_path": "/", "expected_status": 200,
+        }).json()["id"])
+    with SessionLocal() as db:
+        previous = TestRun(suite_id=suite["id"], target_url="https://example.com",
+                           status="completed_with_failures", total=2, passed=1, failed=1)
+        db.add(previous)
+        db.flush()
+        db.add_all([
+            TestResult(run_id=previous.id, case_id=case_ids[0], case_name="Previously passed",
+                       status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""),
+            TestResult(run_id=previous.id, case_id=case_ids[1], case_name="Previously failed",
+                       status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="failed"),
+        ])
+        db.commit()
+        previous_id = previous.id
+
+    executed = []
+    def fake_execute(case, target):
+        executed.append(case.id)
+        return {"case_id": case.id, "case_name": case.name, "status": "passed",
+                "actual_status": 200, "expected_status": case.expected_status,
+                "duration_ms": 15, "error_message": ""}
+    monkeypatch.setattr(runs_route, "execute_case", fake_execute)
+    response = client.post(f"/api/v1/runs/{previous_id}/rerun-failed")
+    assert response.status_code == 201
+    assert executed == [case_ids[1]]
+    assert response.json()["total"] == 1
+    assert response.json()["passed"] == 1
+
+
+def test_rerun_failed_rejects_runs_without_failed_results(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+
+    suite = client.post("/api/v1/suites", json={"name": "No retry suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com",
+                      status="completed", total=0, passed=0, failed=0)
+        db.add(run)
+        db.commit()
+        run_id = run.id
+    assert client.post(f"/api/v1/runs/{run_id}/rerun-failed").status_code == 409
+
+
+def test_import_cases_csv_creates_cases_for_selected_suite(client):
+    suite = client.post("/api/v1/suites", json={"name": "CSV import suite"}).json()
+    content = "name,description,target_path,expected_status\nHomepage,Landing page,/,200\nLogin,Authentication,/login,200\n"
+    response = client.post(f"/api/v1/cases/import-csv?suite_id={suite['id']}", content=content,
+                           headers={"Content-Type": "text/csv"})
+    assert response.status_code == 201
+    assert len(response.json()) == 2
+    assert {item["name"] for item in response.json()} == {"Homepage", "Login"}
+
+
+def test_import_cases_csv_rejects_invalid_rows_atomically(client):
+    suite = client.post("/api/v1/suites", json={"name": "CSV atomic suite"}).json()
+    content = "name,target_path,expected_status\nValid,/valid,200\nInvalid,not-a-path,200\n"
+    response = client.post(f"/api/v1/cases/import-csv?suite_id={suite['id']}", content=content,
+                           headers={"Content-Type": "text/csv"})
+    assert response.status_code == 422
+    assert client.get(f"/api/v1/cases?suite_id={suite['id']}").json() == []
+
+
+def test_import_cases_csv_requires_expected_columns(client):
+    response = client.post("/api/v1/cases/import-csv", content="name,path\nHome,/\n",
+                           headers={"Content-Type": "text/csv"})
+    assert response.status_code == 422
+
+
+def test_suite_list_search_matches_name_and_description(client):
+    client.post("/api/v1/suites", json={"name": "Checkout flow", "description": "Payment journey"})
+    client.post("/api/v1/suites", json={"name": "Account smoke", "description": "Profile checks"})
+    by_name = client.get("/api/v1/suites?search=checkout")
+    by_description = client.get("/api/v1/suites?search=payment")
+    assert [item["name"] for item in by_name.json()] == ["Checkout flow"]
+    assert [item["name"] for item in by_description.json()] == ["Checkout flow"]
+    assert client.get("/api/v1/suites?search=missing").json() == []
+
+
+def test_suite_search_rejects_empty_term(client):
+    assert client.get("/api/v1/suites?search=").status_code == 422
+
+
+def test_case_execution_history_lists_saved_results_newest_first(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Case history suite"}).json()
+    case = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Homepage", "target_path": "/", "expected_status": 200}).json()
+    with SessionLocal() as db:
+        first = TestRun(suite_id=suite["id"], target_url="https://one.example", status="completed", total=1, passed=1, failed=0)
+        second = TestRun(suite_id=suite["id"], target_url="https://two.example", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add_all([first, second]); db.flush()
+        db.add_all([
+            TestResult(run_id=first.id, case_id=case["id"], case_name="Homepage", status="passed", expected_status=200, actual_status=200, duration_ms=80, error_message=""),
+            TestResult(run_id=second.id, case_id=case["id"], case_name="Homepage", status="failed", expected_status=200, actual_status=500, duration_ms=120, error_message="Unexpected status"),
+        ]); db.commit()
+    response = client.get(f"/api/v1/cases/{case['id']}/history")
+    assert response.status_code == 200
+    assert [row["status"] for row in response.json()] == ["failed", "passed"]
+    assert response.json()[0]["target_url"] == "https://two.example"
+
+
+def test_case_history_returns_not_found_for_unknown_case(client):
+    assert client.get("/api/v1/cases/999/history").status_code == 404
+
+
+def test_suite_json_export_contains_suite_definition_and_cases(client):
+    suite = client.post("/api/v1/suites", json={"name": "Backup suite", "description": "Exportable"}).json()
+    client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Homepage", "description": "Smoke", "target_path": "/", "expected_status": 200})
+    response = client.get(f"/api/v1/suites/{suite['id']}/export/json")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["format"] == "testpilot-suite-v1"
+    assert data["suite"]["name"] == "Backup suite"
+    assert data["cases"][0]["name"] == "Homepage"
+
+
+def test_suite_json_import_restores_suite_and_cases(client):
+    payload = {"format": "testpilot-suite-v1", "suite": {"name": "Restored suite", "description": "From backup"},
+               "cases": [{"name": "Login", "description": "Login smoke", "target_path": "/login", "expected_status": 200}]}
+    response = client.post("/api/v1/suites/import/json", json=payload)
+    assert response.status_code == 201
+    suite = response.json()
+    cases = client.get(f"/api/v1/cases?suite_id={suite['id']}").json()
+    assert suite["name"] == "Restored suite"
+    assert len(cases) == 1 and cases[0]["name"] == "Login"
+
+
+def test_suite_json_import_rejects_invalid_backup_without_partial_suite(client):
+    response = client.post("/api/v1/suites/import/json", json={
+        "format": "testpilot-suite-v1", "suite": {"name": "Bad backup"},
+        "cases": [{"name": "Invalid", "target_path": "not-a-path", "expected_status": 200}],
+    })
+    assert response.status_code == 422
+    assert client.get("/api/v1/suites").json() == []
+
+
+def test_execute_selected_cases_runs_only_requested_cases(client, monkeypatch):
+    from app.api.routes import runs as runs_route
+    suite = client.post("/api/v1/suites", json={"name": "Selected run suite"}).json()
+    ids = []
+    for name in ("One", "Two", "Three"):
+        ids.append(client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": name, "target_path": "/", "expected_status": 200}).json()["id"])
+    executed = []
+    def fake_execute(case, target):
+        executed.append(case.id)
+        return {"case_id": case.id, "case_name": case.name, "status": "passed", "actual_status": 200,
+                "expected_status": case.expected_status, "duration_ms": 10, "error_message": ""}
+    monkeypatch.setattr(runs_route, "execute_case", fake_execute)
+    response = client.post(f"/api/v1/suites/{suite['id']}/runs/selected", json={
+        "case_ids": [ids[0], ids[2]], "target_url": "https://example.com",
+    })
+    assert response.status_code == 201
+    assert executed == [ids[0], ids[2]]
+    assert response.json()["total"] == 2 and response.json()["passed"] == 2
+
+
+def test_execute_selected_cases_rejects_case_from_another_suite(client):
+    first = client.post("/api/v1/suites", json={"name": "First selected suite"}).json()
+    second = client.post("/api/v1/suites", json={"name": "Second selected suite"}).json()
+    case = client.post("/api/v1/cases", json={"suite_id": second["id"], "name": "Foreign case", "target_path": "/", "expected_status": 200}).json()
+    response = client.post(f"/api/v1/suites/{first['id']}/runs/selected", json={
+        "case_ids": [case["id"]], "target_url": "https://example.com",
+    })
+    assert response.status_code == 404
+
+
+def test_selected_run_rejects_duplicate_case_ids(client):
+    suite = client.post("/api/v1/suites", json={"name": "Duplicate selected suite"}).json()
+    response = client.post(f"/api/v1/suites/{suite['id']}/runs/selected", json={
+        "case_ids": [1, 1], "target_url": "https://example.com",
+    })
+    assert response.status_code == 422

@@ -45,3 +45,39 @@ export interface DashboardSummary {
   failed_checks: number;
   pass_rate: number;
 }
+
+
+export interface SuiteAnalytics {
+  suite_id: number;
+  suite_name: string;
+  total_cases: number;
+  total_runs: number;
+  passed_checks: number;
+  failed_checks: number;
+  pass_rate: number;
+}
+
+
+export interface RunComparisonCase {
+  case_id: number;
+  case_name: string;
+  first_status: string;
+  second_status: string;
+  first_duration_ms: number | null;
+  second_duration_ms: number | null;
+  status_changed: boolean;
+}
+export interface RunComparison {
+  first_run_id: number;
+  second_run_id: number;
+  cases: RunComparisonCase[];
+}
+
+
+export interface RunTrendPoint {
+  date: string;
+  runs: number;
+  passed_checks: number;
+  failed_checks: number;
+  pass_rate: number;
+}

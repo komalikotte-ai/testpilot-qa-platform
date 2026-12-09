@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
 from app.models.entities import TestSuite, TestCase, TestRun, TestResult
-from app.schemas.contracts import RunCreate, RunOut
+from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate
 from app.services.execution import execute_case
 
 router = APIRouter(prefix="/api/v1", tags=["Test Runs"])
@@ -35,12 +35,37 @@ def execute_suite(suite_id: int, payload: RunCreate, db: Session = Depends(get_d
     return saved
 
 
+@router.post("/suites/{suite_id}/runs/selected", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+def execute_selected_cases(suite_id: int, payload: SelectedRunCreate, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    cases = db.scalars(select(TestCase).where(
+        TestCase.suite_id == suite_id, TestCase.id.in_(payload.case_ids)
+    ).order_by(TestCase.id)).all()
+    found_ids = {case.id for case in cases}
+    missing_ids = sorted(set(payload.case_ids) - found_ids)
+    if missing_ids:
+        raise HTTPException(404, f"Case(s) not found in this suite: {', '.join(map(str, missing_ids))}")
+    run = TestRun(suite_id=suite_id, target_url=payload.target_url, status="running", total=len(cases))
+    db.add(run); db.flush()
+    results = [execute_case(case, payload.target_url) for case in cases]
+    run.passed = sum(1 for result in results if result["status"] == "passed")
+    run.failed = len(results) - run.passed
+    run.status = "completed" if run.failed == 0 else "completed_with_failures"
+    for result in results:
+        db.add(TestResult(run_id=run.id, **result))
+    db.commit()
+    return db.scalar(select(TestRun).where(TestRun.id == run.id).options(selectinload(TestRun.results)))
+
+
 @router.get("/runs", response_model=list[RunOut])
 def list_runs(
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of runs to return."),
     offset: int = Query(default=0, ge=0, description="Number of runs to skip."),
     suite_id: int | None = Query(default=None, ge=1),
     run_status: str | None = Query(default=None, pattern="^(running|completed|completed_with_failures)$"),
+    target_contains: str | None = Query(default=None, min_length=1, max_length=255),
     db: Session = Depends(get_db),
 ):
     query = select(TestRun).options(selectinload(TestRun.results))
@@ -48,8 +73,67 @@ def list_runs(
         query = query.where(TestRun.suite_id == suite_id)
     if run_status is not None:
         query = query.where(TestRun.status == run_status)
+    if target_contains:
+        query = query.where(TestRun.target_url.ilike(f"%{target_contains.strip()}%"))
     query = query.order_by(TestRun.id.desc()).limit(limit).offset(offset)
     return db.scalars(query).all()
+
+
+@router.post("/runs/{run_id}/rerun-failed", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+def rerun_failed_cases(run_id: int, db: Session = Depends(get_db)):
+    previous = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
+    if not previous:
+        raise HTTPException(404, "Test run not found")
+    failed_ids = {result.case_id for result in previous.results if result.status == "failed"}
+    if not failed_ids:
+        raise HTTPException(409, "The selected run has no failed cases to retry")
+    cases = db.scalars(
+        select(TestCase).where(TestCase.suite_id == previous.suite_id, TestCase.id.in_(failed_ids)).order_by(TestCase.id)
+    ).all()
+    if not cases:
+        raise HTTPException(409, "Failed test cases no longer exist in this suite")
+    new_run = TestRun(suite_id=previous.suite_id, target_url=previous.target_url, status="running", total=len(cases))
+    db.add(new_run)
+    db.flush()
+    results = [execute_case(case, previous.target_url) for case in cases]
+    new_run.passed = sum(1 for result in results if result["status"] == "passed")
+    new_run.failed = len(results) - new_run.passed
+    new_run.status = "completed" if new_run.failed == 0 else "completed_with_failures"
+    for result in results:
+        db.add(TestResult(run_id=new_run.id, **result))
+    db.commit()
+    return db.scalar(select(TestRun).where(TestRun.id == new_run.id).options(selectinload(TestRun.results)))
+
+
+@router.get("/runs/compare")
+def compare_runs(
+    first_run_id: int = Query(ge=1),
+    second_run_id: int = Query(ge=1),
+    db: Session = Depends(get_db),
+):
+    if first_run_id == second_run_id:
+        raise HTTPException(422, "Choose two different run IDs")
+    first = db.scalar(select(TestRun).where(TestRun.id == first_run_id).options(selectinload(TestRun.results)))
+    second = db.scalar(select(TestRun).where(TestRun.id == second_run_id).options(selectinload(TestRun.results)))
+    if not first or not second:
+        raise HTTPException(404, "One or both test runs were not found")
+    first_by_case = {result.case_id: result for result in first.results}
+    second_by_case = {result.case_id: result for result in second.results}
+    case_ids = sorted(set(first_by_case) | set(second_by_case))
+    comparisons = []
+    for case_id in case_ids:
+        left = first_by_case.get(case_id)
+        right = second_by_case.get(case_id)
+        comparisons.append({
+            "case_id": case_id,
+            "case_name": (right or left).case_name,
+            "first_status": left.status if left else "not_run",
+            "second_status": right.status if right else "not_run",
+            "first_duration_ms": left.duration_ms if left else None,
+            "second_duration_ms": right.duration_ms if right else None,
+            "status_changed": bool(left and right and left.status != right.status),
+        })
+    return {"first_run_id": first.id, "second_run_id": second.id, "cases": comparisons}
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

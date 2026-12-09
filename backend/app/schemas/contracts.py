@@ -109,3 +109,16 @@ class CaseBulkDelete(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("Duplicate case IDs are not allowed.")
         return value
+
+
+class SelectedRunCreate(RunCreate):
+    case_ids: list[int] = Field(min_length=1, max_length=100)
+
+    @field_validator("case_ids")
+    @classmethod
+    def validate_case_ids(cls, value: list[int]) -> list[int]:
+        if any(case_id < 1 for case_id in value):
+            raise ValueError("Case IDs must be positive integers.")
+        if len(set(value)) != len(value):
+            raise ValueError("Duplicate case IDs are not allowed.")
+        return value
