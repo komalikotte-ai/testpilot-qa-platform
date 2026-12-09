@@ -33,6 +33,7 @@ export const api = {
     request<TestCase[]>(`/api/v1/cases${suiteId ? `?suite_id=${suiteId}` : ""}`),
   createCase: (data: { suite_id: number; name: string; description: string; target_path: string; expected_status: number }) =>
     request<TestCase>("/api/v1/cases", { method: "POST", body: JSON.stringify(data) }),
+  importCasesCsv: (content: string, suiteId?: number) => request<TestCase[]>(`/api/v1/cases/import-csv${suiteId ? `?suite_id=${suiteId}` : ""}`, { method: "POST", headers: { "Content-Type": "text/csv" }, body: content }),
   bulkCreateCases: (cases: Array<{ suite_id: number; name: string; description?: string; target_path: string; expected_status: number }>) =>
     request<TestCase[]>("/api/v1/cases/bulk", { method: "POST", body: JSON.stringify({ cases }) }),
   duplicateCase: (id: number) => request<TestCase>(`/api/v1/cases/${id}/duplicate`, { method: "POST" }),

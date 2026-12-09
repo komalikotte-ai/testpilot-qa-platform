@@ -634,3 +634,28 @@ def test_rerun_failed_rejects_runs_without_failed_results(client):
         db.commit()
         run_id = run.id
     assert client.post(f"/api/v1/runs/{run_id}/rerun-failed").status_code == 409
+
+
+def test_import_cases_csv_creates_cases_for_selected_suite(client):
+    suite = client.post("/api/v1/suites", json={"name": "CSV import suite"}).json()
+    content = "name,description,target_path,expected_status\nHomepage,Landing page,/,200\nLogin,Authentication,/login,200\n"
+    response = client.post(f"/api/v1/cases/import-csv?suite_id={suite['id']}", content=content,
+                           headers={"Content-Type": "text/csv"})
+    assert response.status_code == 201
+    assert len(response.json()) == 2
+    assert {item["name"] for item in response.json()} == {"Homepage", "Login"}
+
+
+def test_import_cases_csv_rejects_invalid_rows_atomically(client):
+    suite = client.post("/api/v1/suites", json={"name": "CSV atomic suite"}).json()
+    content = "name,target_path,expected_status\nValid,/valid,200\nInvalid,not-a-path,200\n"
+    response = client.post(f"/api/v1/cases/import-csv?suite_id={suite['id']}", content=content,
+                           headers={"Content-Type": "text/csv"})
+    assert response.status_code == 422
+    assert client.get(f"/api/v1/cases?suite_id={suite['id']}").json() == []
+
+
+def test_import_cases_csv_requires_expected_columns(client):
+    response = client.post("/api/v1/cases/import-csv", content="name,path\nHome,/\n",
+                           headers={"Content-Type": "text/csv"})
+    assert response.status_code == 422
