@@ -965,3 +965,23 @@ def test_case_history_csv_export_supports_failed_filter(client):
 
 def test_case_history_csv_export_returns_not_found_for_unknown_case(client):
     assert client.get("/api/v1/cases/999/history/export/csv").status_code == 404
+
+
+def test_suite_readiness_reports_empty_suite_as_not_ready(client):
+    suite = client.post("/api/v1/suites", json={"name": "Empty readiness suite"}).json()
+    response = client.get(f"/api/v1/suites/{suite['id']}/readiness")
+    assert response.status_code == 200 and response.json()["ready"] is False
+    assert response.json()["checks"][0]["key"] == "has_cases"
+
+
+def test_suite_readiness_detects_duplicate_paths_and_missing_descriptions(client):
+    suite = client.post("/api/v1/suites", json={"name": "Readiness checks"}).json()
+    for name in ("First path", "Second path"):
+        client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": name, "target_path": "/login", "expected_status": 200})
+    response = client.get(f"/api/v1/suites/{suite['id']}/readiness")
+    checks = {item["key"]: item for item in response.json()["checks"]}
+    assert checks["unique_paths"]["passed"] is False and checks["descriptions"]["passed"] is False
+
+
+def test_suite_readiness_returns_not_found_for_unknown_suite(client):
+    assert client.get("/api/v1/suites/999/readiness").status_code == 404

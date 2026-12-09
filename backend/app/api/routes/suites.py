@@ -135,3 +135,23 @@ def import_suite_json(payload: dict = Body(...), db: Session = Depends(get_db)):
     db.commit()
     db.refresh(suite)
     return serialize_suite(db, suite)
+
+
+@router.get("/{suite_id}/readiness")
+def suite_readiness(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    cases = db.scalars(select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.id)).all()
+    path_counts = {}
+    for case in cases:
+        normalized = case.target_path.rstrip("/") or "/"
+        path_counts[normalized] = path_counts.get(normalized, 0) + 1
+    duplicate_paths = sorted(path for path, count in path_counts.items() if count > 1)
+    has_descriptions = bool(cases) and all(bool(case.description.strip()) for case in cases)
+    checks = [
+        {"key": "has_cases", "passed": len(cases) > 0, "message": "Suite contains at least one test case." if cases else "Suite has no test cases."},
+        {"key": "unique_paths", "passed": not duplicate_paths, "message": "Test paths are unique." if not duplicate_paths else "Duplicate target paths: " + ", ".join(duplicate_paths)},
+        {"key": "descriptions", "passed": has_descriptions, "message": "Every test case has a description." if has_descriptions else "Some test cases are missing descriptions."},
+    ]
+    return {"suite_id": suite.id, "suite_name": suite.name, "ready": all(item["passed"] for item in checks), "case_count": len(cases), "checks": checks}
