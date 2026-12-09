@@ -596,3 +596,55 @@ def suite_execution_trends(
             "points": points,
         })
     return response
+
+
+@router.get("/failure-streaks")
+def case_failure_streaks(
+    minimum_streak: int = Query(default=1, ge=1, le=100),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Find cases whose most recent consecutive executions have failed."""
+    rows = db.execute(
+        select(
+            TestResult.case_id,
+            TestResult.case_name,
+            TestResult.status,
+            TestRun.started_at,
+            TestRun.id.label("run_id"),
+            TestResult.error_message,
+        )
+        .join(TestRun, TestResult.run_id == TestRun.id)
+        .order_by(TestResult.case_id.asc(), TestRun.started_at.desc(), TestRun.id.desc())
+    ).all()
+
+    grouped = {}
+    for row in rows:
+        item = grouped.setdefault(row.case_id, {
+            "case_id": row.case_id,
+            "case_name": row.case_name,
+            "consecutive_failures": 0,
+            "latest_run_at": row.started_at,
+            "latest_run_id": row.run_id,
+            "latest_error": row.error_message,
+            "streak_open": True,
+        })
+        if not item["streak_open"]:
+            continue
+        if row.status == "failed":
+            item["consecutive_failures"] += 1
+            if not item["latest_error"]:
+                item["latest_error"] = row.error_message
+        else:
+            item["streak_open"] = False
+
+    results = [
+        {key: value for key, value in item.items() if key != "streak_open"}
+        for item in grouped.values()
+        if item["consecutive_failures"] >= minimum_streak
+    ]
+    results.sort(
+        key=lambda item: (item["consecutive_failures"], item["latest_run_at"]),
+        reverse=True,
+    )
+    return results[:limit]
