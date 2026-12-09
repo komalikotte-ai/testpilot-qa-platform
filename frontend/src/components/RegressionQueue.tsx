@@ -1,0 +1,6 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import type { RegressionMetric } from "../types";
+export default function RegressionQueue(){const [items,setItems]=useState<RegressionMetric[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+useEffect(()=>{api.regressions(100).then(setItems).catch(e=>setError(e.message)).finally(()=>setLoading(false));},[]);
+return <section className="panel"><div className="panel-title"><div><h2>Regression review queue</h2><p>Cases that changed from passing to failing in consecutive executions</p></div><strong>{items.length} regressions</strong></div>{loading?<p>Loading regressions…</p>:error?<p role="alert">{error}</p>:items.length===0?<div className="empty-state"><strong>No new regressions</strong><span>New pass-to-fail changes will appear here.</span></div>:<div className="suite-list">{items.map(x=><article className="suite-card" key={x.case_id}><div className="suite-info"><strong>{x.case_name}</strong><span>Previous: {new Date(x.previous_run_at).toLocaleString()} · Latest: {new Date(x.latest_run_at).toLocaleString()}</span>{x.latest_error&&<small>{x.latest_error}</small>}</div><span className="status bad">Regression</span></article>)}</div>}</section>;}
