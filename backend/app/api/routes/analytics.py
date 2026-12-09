@@ -245,3 +245,17 @@ def test_coverage_gaps(suite_id: int | None = Query(default=None, ge=1), limit: 
         query = query.where(TestCase.suite_id == suite_id)
     rows = db.execute(query.limit(limit)).all()
     return [{"case_id": row[0], "suite_id": row[1], "suite_name": row[2], "case_name": row[3], "target_path": row[4]} for row in rows]
+
+
+@router.get("/regressions")
+def regressions(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    rows=db.execute(select(TestResult,TestRun.started_at).join(TestRun,TestResult.run_id==TestRun.id).order_by(TestRun.started_at.desc(),TestResult.id.desc())).all()
+    grouped={}
+    for result,at in rows:
+        history=grouped.setdefault(result.case_id,[])
+        if len(history)<2: history.append((result,at))
+    output=[]
+    for case_id,h in grouped.items():
+        if len(h)==2 and h[0][0].status=="failed" and h[1][0].status=="passed":
+            output.append({"case_id":case_id,"case_name":h[0][0].case_name,"previous_run_at":h[1][1],"latest_run_at":h[0][1],"latest_error":h[0][0].error_message})
+    return sorted(output,key=lambda x:x["latest_run_at"],reverse=True)[:limit]
