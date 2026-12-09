@@ -853,3 +853,25 @@ def test_slowest_cases_ranks_by_average_duration_and_minimum_samples(client):
 
 def test_slowest_cases_validates_limits(client):
     assert client.get("/api/v1/analytics/slowest-cases?minimum_runs=0").status_code == 422
+
+
+def test_export_run_json_includes_run_metadata_and_results(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "JSON report suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add(run); db.flush()
+        db.add(TestResult(run_id=run.id, case_id=501, case_name="Checkout", status="failed", expected_status=200, actual_status=500, duration_ms=123, error_message="Unexpected status"))
+        db.commit(); run_id = run.id
+    response = client.get(f"/api/v1/runs/{run_id}/export/json")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["format"] == "testpilot-run-v1"
+    assert data["run"]["failed"] == 1
+    assert data["results"][0]["case_name"] == "Checkout"
+    assert data["results"][0]["duration_ms"] == 123
+
+
+def test_export_run_json_returns_not_found_for_missing_run(client):
+    assert client.get("/api/v1/runs/999/export/json").status_code == 404

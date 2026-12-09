@@ -158,6 +158,26 @@ def compare_runs(
     return {"first_run_id": first.id, "second_run_id": second.id, "cases": comparisons}
 
 
+@router.get("/runs/{run_id}/export/json")
+def export_run_json(run_id: int, db: Session = Depends(get_db)):
+    run = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
+    if not run:
+        raise HTTPException(404, "Test run not found")
+    return {
+        "format": "testpilot-run-v1",
+        "run": {
+            "id": run.id, "suite_id": run.suite_id, "target_url": run.target_url,
+            "status": run.status, "total": run.total, "passed": run.passed,
+            "failed": run.failed, "started_at": run.started_at,
+        },
+        "results": [{
+            "case_id": item.case_id, "case_name": item.case_name, "status": item.status,
+            "expected_status": item.expected_status, "actual_status": item.actual_status,
+            "duration_ms": item.duration_ms, "error_message": item.error_message,
+        } for item in run.results],
+    }
+
+
 @router.get("/runs/{run_id}", response_model=RunOut)
 def get_run(run_id: int, db: Session = Depends(get_db)):
     run = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
