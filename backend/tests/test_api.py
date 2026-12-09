@@ -727,3 +727,41 @@ def test_suite_json_import_rejects_invalid_backup_without_partial_suite(client):
     })
     assert response.status_code == 422
     assert client.get("/api/v1/suites").json() == []
+
+
+def test_execute_selected_cases_runs_only_requested_cases(client, monkeypatch):
+    from app.api.routes import runs as runs_route
+    suite = client.post("/api/v1/suites", json={"name": "Selected run suite"}).json()
+    ids = []
+    for name in ("One", "Two", "Three"):
+        ids.append(client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": name, "target_path": "/", "expected_status": 200}).json()["id"])
+    executed = []
+    def fake_execute(case, target):
+        executed.append(case.id)
+        return {"case_id": case.id, "case_name": case.name, "status": "passed", "actual_status": 200,
+                "expected_status": case.expected_status, "duration_ms": 10, "error_message": ""}
+    monkeypatch.setattr(runs_route, "execute_case", fake_execute)
+    response = client.post(f"/api/v1/suites/{suite['id']}/runs/selected", json={
+        "case_ids": [ids[0], ids[2]], "target_url": "https://example.com",
+    })
+    assert response.status_code == 201
+    assert executed == [ids[0], ids[2]]
+    assert response.json()["total"] == 2 and response.json()["passed"] == 2
+
+
+def test_execute_selected_cases_rejects_case_from_another_suite(client):
+    first = client.post("/api/v1/suites", json={"name": "First selected suite"}).json()
+    second = client.post("/api/v1/suites", json={"name": "Second selected suite"}).json()
+    case = client.post("/api/v1/cases", json={"suite_id": second["id"], "name": "Foreign case", "target_path": "/", "expected_status": 200}).json()
+    response = client.post(f"/api/v1/suites/{first['id']}/runs/selected", json={
+        "case_ids": [case["id"]], "target_url": "https://example.com",
+    })
+    assert response.status_code == 404
+
+
+def test_selected_run_rejects_duplicate_case_ids(client):
+    suite = client.post("/api/v1/suites", json={"name": "Duplicate selected suite"}).json()
+    response = client.post(f"/api/v1/suites/{suite['id']}/runs/selected", json={
+        "case_ids": [1, 1], "target_url": "https://example.com",
+    })
+    assert response.status_code == 422
