@@ -72,3 +72,12 @@ export interface RunComparison {
   second_run_id: number;
   cases: RunComparisonCase[];
 }
+
+
+export interface RunTrendPoint {
+  date: string;
+  runs: number;
+  passed_checks: number;
+  failed_checks: number;
+  pass_rate: number;
+}

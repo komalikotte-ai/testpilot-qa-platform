@@ -20,3 +20,6 @@
 
 
 .run-compare-toolbar{display:flex;gap:8px;align-items:center;margin:0 0 14px}.run-compare-toolbar input{width:140px;min-width:0;border:1px solid #e1e6ee;border-radius:7px;padding:8px 10px;font:11px 'DM Sans'}.run-comparison{padding:13px;margin-bottom:14px;border:1px solid #e8ebf1;border-radius:8px;background:#fafbfe;display:grid;gap:10px}.run-comparison>strong{font-size:11px;color:#344258}.run-comparison .result-line{padding:7px 0;border-bottom:1px solid #edf0f4}.run-comparison p{font-size:10px;color:#8792a3}@media(max-width:600px){.run-compare-toolbar{flex-wrap:wrap}.run-compare-toolbar input{flex:1;width:100px}}
+
+
+.trend-list{display:grid;gap:10px}.trend-row{display:grid;grid-template-columns:74px minmax(60px,1fr) 58px 70px;gap:10px;align-items:center;font-size:10px;color:#7f8a9b}.trend-row strong{font-size:10px;color:#45536a}.trend-row small{text-align:right;color:#269c72}.trend-track{height:7px;background:#edf0f5;border-radius:8px;overflow:hidden}.trend-track i{display:block;height:100%;background:#7b89ed;border-radius:8px;min-width:2px}

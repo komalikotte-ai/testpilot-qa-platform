@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -12,6 +12,7 @@ export default function App() {
   const [runs, setRuns] = useState<TestRun[]>([]);
   const [summary, setSummary] = useState<DashboardSummary>({ total_suites: 0, total_cases: 0, total_runs: 0, passed_checks: 0, failed_checks: 0, pass_rate: 0 });
   const [suiteAnalytics, setSuiteAnalytics] = useState<SuiteAnalytics[]>([]);
+  const [runTrend, setRunTrend] = useState<RunTrendPoint[]>([]);
   const [selectedSuite, setSelectedSuite] = useState<number | "">("");
   const [suiteName, setSuiteName] = useState("");
   const [suiteDescription, setSuiteDescription] = useState("");
@@ -44,14 +45,15 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData] = await Promise.all([
-        api.suites(), api.cases(), api.runs(), api.health(), api.dashboardSummary(), api.suiteAnalytics(),
+      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData] = await Promise.all([
+        api.suites(), api.cases(), api.runs(), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(),
       ]);
       setSuites(suiteData);
       setCases(caseData);
       setRuns(runData);
       setSummary(summaryData);
       setSuiteAnalytics(suiteAnalyticsData);
+      setRunTrend(trendData);
       setApiHealthy(health.status === "healthy");
       setSelectedSuite((current) => current || suiteData[0]?.id || "");
       setError("");
@@ -215,6 +217,9 @@ export default function App() {
               <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
               <Stat label="PASS RATE" value={Math.round(summary.pass_rate)} detail={`${summary.total_runs} recorded runs · percent`} icon="%" />
             </div>
+            <section className="panel"><PanelTitle title="Daily execution trend" subtitle="Run volume and pass rate over the last 14 days" />
+              <div className="trend-list">{runTrend.map((item) => <div className="trend-row" key={item.date}><span>{new Date(item.date + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><div className="trend-track"><i style={{ width: `${Math.min(item.runs * 12, 100)}%` }} /></div><strong>{item.runs} runs</strong><small>{item.pass_rate}% pass</small></div>)}</div>
+            </section>
             <section className="panel"><PanelTitle title="Suite quality breakdown" subtitle="Pass rates and execution volume by test suite" />
               {suiteAnalytics.length === 0 ? <Empty title="No suite metrics yet" text="Create suites and record executions to compare quality." /> : <div className="suite-list">{suiteAnalytics.map((item) => <div className="suite-card" key={item.suite_id}><div className="suite-info"><strong>{item.suite_name}</strong><span>{item.total_cases} cases · {item.total_runs} runs · {item.passed_checks} passed · {item.failed_checks} failed</span></div><strong>{Math.round(item.pass_rate)}%</strong></div>)}</div>}
             </section>

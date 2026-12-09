@@ -550,3 +550,34 @@ def test_compare_runs_reports_case_status_and_duration_changes(client):
 def test_compare_runs_rejects_same_or_missing_run_ids(client):
     assert client.get("/api/v1/runs/compare?first_run_id=1&second_run_id=1").status_code == 422
     assert client.get("/api/v1/runs/compare?first_run_id=1&second_run_id=2").status_code == 404
+
+
+def test_execution_trend_returns_daily_buckets_for_requested_window(client):
+    from datetime import datetime, timedelta, timezone
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+
+    suite = client.post("/api/v1/suites", json={"name": "Trend suite"}).json()
+    today = datetime.now(timezone.utc).date()
+    with SessionLocal() as db:
+        db.add(TestRun(
+            suite_id=suite["id"], target_url="https://example.com", status="completed",
+            total=3, passed=2, failed=1,
+            started_at=datetime.combine(today, datetime.min.time(), tzinfo=timezone.utc),
+        ))
+        db.commit()
+
+    response = client.get("/api/v1/analytics/trend?days=3")
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 3
+    assert rows[-1]["date"] == today.isoformat()
+    assert rows[-1]["runs"] == 1
+    assert rows[-1]["passed_checks"] == 2
+    assert rows[-1]["failed_checks"] == 1
+    assert rows[-1]["pass_rate"] == 66.67
+
+
+def test_execution_trend_validates_requested_window(client):
+    assert client.get("/api/v1/analytics/trend?days=0").status_code == 422
+    assert client.get("/api/v1/analytics/trend?days=91").status_code == 422
