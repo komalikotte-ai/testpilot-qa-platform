@@ -305,3 +305,37 @@ def test_export_run_history_csv_returns_header_when_no_runs(client):
     response = client.get("/api/v1/runs/export.csv")
     assert response.status_code == 200
     assert len(response.text.splitlines()) == 1
+
+
+
+def test_dashboard_summary_aggregates_all_workspace_records(client):
+    first = client.post("/api/v1/suites", json={"name": "Analytics suite one"}).json()
+    second = client.post("/api/v1/suites", json={"name": "Analytics suite two"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": first["id"], "name": "Case one", "target_path": "/", "expected_status": 200,
+    })
+    client.post("/api/v1/cases", json={
+        "suite_id": second["id"], "name": "Case two", "target_path": "/", "expected_status": 200,
+    })
+    client.post(f"/api/v1/suites/{first['id']}/runs", json={"target_url": "https://example.com"})
+    client.post(f"/api/v1/suites/{second['id']}/runs", json={"target_url": "https://example.com"})
+
+    response = client.get("/api/v1/analytics/summary")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_suites"] == 2
+    assert data["total_cases"] == 2
+    assert data["total_runs"] == 2
+    assert data["passed_checks"] == 0
+    assert data["failed_checks"] == 0
+    assert data["pass_rate"] == 0
+
+
+def test_dashboard_summary_handles_empty_workspace(client):
+    response = client.get("/api/v1/analytics/summary")
+    assert response.status_code == 200
+    assert response.json() == {
+        "total_suites": 0, "total_cases": 0, "total_runs": 0,
+        "passed_checks": 0, "failed_checks": 0, "pass_rate": 0,
+    }
