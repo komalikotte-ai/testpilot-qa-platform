@@ -84,3 +84,6 @@ export interface RunTrendPoint {
 
 
 export interface SearchResult { run_id:number; suite_id:number; target_url:string; started_at:string; case_id:number; case_name:string; status:string; expected_status:number; actual_status:number|null; duration_ms:number; error_message:string; }
+
+
+export interface FailureHotspot { case_id:number; case_name:string; failure_count:number; affected_runs:number; last_failed_at:string; }
