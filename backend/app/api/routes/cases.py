@@ -43,7 +43,9 @@ def list_cases(
 def create_case(payload: CaseCreate, db: Session = Depends(get_db)):
     if not db.get(TestSuite, payload.suite_id):
         raise HTTPException(404, "Test suite not found")
-    case = TestCase(**payload.model_dump())
+    data = payload.model_dump(exclude={"priority"})
+    case = TestCase(**data)
+    case.priority = payload.priority
     db.add(case)
     db.commit()
     db.refresh(case)
@@ -55,8 +57,12 @@ def update_case(case_id: int, payload: CaseUpdate, db: Session = Depends(get_db)
     case = db.get(TestCase, case_id)
     if not case:
         raise HTTPException(404, "Test case not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    priority = updates.pop("priority", None)
+    for key, value in updates.items():
         setattr(case, key, value)
+    if priority is not None:
+        case.priority = priority
     db.commit()
     db.refresh(case)
     return case
@@ -80,7 +86,11 @@ def bulk_create_cases(payload: CaseBulkCreate, db: Session = Depends(get_db)):
     if missing_ids:
         raise HTTPException(404, f"Test suite(s) not found: {', '.join(map(str, missing_ids))}")
 
-    created = [TestCase(**item.model_dump()) for item in payload.cases]
+    created = []
+    for item in payload.cases:
+        case = TestCase(**item.model_dump(exclude={"priority"}))
+        case.priority = item.priority
+        created.append(case)
     db.add_all(created)
     db.commit()
     for case in created:
@@ -113,6 +123,7 @@ def duplicate_case(case_id: int, db: Session = Depends(get_db)):
         description=original.description,
         target_path=original.target_path,
         expected_status=original.expected_status,
+        priority=original.priority,
     )
     db.add(duplicate)
     db.commit()

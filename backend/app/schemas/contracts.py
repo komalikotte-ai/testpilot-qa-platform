@@ -27,6 +27,7 @@ class CaseCreate(BaseModel):
     description: str = Field(default="", max_length=2000)
     target_path: str = Field(min_length=1, max_length=2048)
     expected_status: int = Field(default=200, ge=100, le=599)
+    priority: str = Field(default="normal", pattern="^(critical|high|normal|low)$")
 
     @field_validator("target_path")
     @classmethod
@@ -43,6 +44,7 @@ class CaseUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     target_path: str | None = Field(default=None, min_length=1, max_length=2048)
     expected_status: int | None = Field(default=None, ge=100, le=599)
+    priority: str | None = Field(default=None, pattern="^(critical|high|normal|low)$")
 
 
 class CaseOut(BaseModel):
@@ -52,6 +54,7 @@ class CaseOut(BaseModel):
     description: str
     target_path: str
     expected_status: int
+    priority: str = "normal"
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 

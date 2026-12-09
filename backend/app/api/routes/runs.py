@@ -3,14 +3,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 import csv
 from io import StringIO
-from sqlalchemy import select
+from sqlalchemy import select, case as sql_case
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
-from app.models.entities import TestSuite, TestCase, TestRun, TestResult, TestAttempt
+from app.models.entities import TestSuite, TestCase, TestRun, TestResult, TestAttempt, TestCasePriority
 from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete
 from app.services.execution import execute_case
 
 router = APIRouter(prefix="/api/v1", tags=["Test Runs"])
+
+priority_order = sql_case(
+    (TestCasePriority.priority == "critical", 0),
+    (TestCasePriority.priority == "high", 1),
+    (TestCasePriority.priority == "normal", 2),
+    else_=3,
+)
 
 
 @router.post("/suites/{suite_id}/runs", response_model=RunOut, status_code=status.HTTP_201_CREATED)
@@ -18,7 +25,7 @@ def execute_suite(suite_id: int, payload: RunCreate, db: Session = Depends(get_d
     suite = db.get(TestSuite, suite_id)
     if not suite:
         raise HTTPException(404, "Test suite not found")
-    cases = db.scalars(select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.id)).all()
+    cases = db.scalars(select(TestCase).outerjoin(TestCasePriority, TestCasePriority.case_id == TestCase.id).where(TestCase.suite_id == suite_id).order_by(priority_order, TestCase.id)).all()
     run = TestRun(suite_id=suite_id, target_url=payload.target_url, status="running", total=len(cases))
     db.add(run)
     db.flush()
@@ -41,9 +48,9 @@ def execute_selected_cases(suite_id: int, payload: SelectedRunCreate, db: Sessio
     suite = db.get(TestSuite, suite_id)
     if not suite:
         raise HTTPException(404, "Test suite not found")
-    cases = db.scalars(select(TestCase).where(
+    cases = db.scalars(select(TestCase).outerjoin(TestCasePriority, TestCasePriority.case_id == TestCase.id).where(
         TestCase.suite_id == suite_id, TestCase.id.in_(payload.case_ids)
-    ).order_by(TestCase.id)).all()
+    ).order_by(priority_order, TestCase.id)).all()
     found_ids = {case.id for case in cases}
     missing_ids = sorted(set(payload.case_ids) - found_ids)
     if missing_ids:
@@ -119,7 +126,7 @@ def rerun_failed_cases(run_id: int, db: Session = Depends(get_db)):
     if not failed_ids:
         raise HTTPException(409, "The selected run has no failed cases to retry")
     cases = db.scalars(
-        select(TestCase).where(TestCase.suite_id == previous.suite_id, TestCase.id.in_(failed_ids)).order_by(TestCase.id)
+        select(TestCase).outerjoin(TestCasePriority, TestCasePriority.case_id == TestCase.id).where(TestCase.suite_id == previous.suite_id, TestCase.id.in_(failed_ids)).order_by(priority_order, TestCase.id)
     ).all()
     if not cases:
         raise HTTPException(409, "Failed test cases no longer exist in this suite")
@@ -205,7 +212,7 @@ def rerun_execution(run_id: int, db: Session = Depends(get_db)):
     if not suite:
         raise HTTPException(404, "Test suite not found")
     cases = db.scalars(
-        select(TestCase).where(TestCase.suite_id == suite.id).order_by(TestCase.id)
+        select(TestCase).outerjoin(TestCasePriority, TestCasePriority.case_id == TestCase.id).where(TestCase.suite_id == suite.id).order_by(priority_order, TestCase.id)
     ).all()
     new_run = TestRun(
         suite_id=suite.id,
