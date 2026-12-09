@@ -24,3 +24,33 @@ def dashboard_summary(db: Session = Depends(get_db)):
         "failed_checks": failed_checks,
         "pass_rate": pass_rate,
     }
+
+
+@router.get("/suites")
+def suite_analytics(db: Session = Depends(get_db)):
+    suites = db.scalars(select(TestSuite).order_by(TestSuite.name)).all()
+    rows = []
+    for suite in suites:
+        total_cases = db.scalar(
+            select(func.count()).select_from(TestCase).where(TestCase.suite_id == suite.id)
+        ) or 0
+        total_runs = db.scalar(
+            select(func.count()).select_from(TestRun).where(TestRun.suite_id == suite.id)
+        ) or 0
+        passed = db.scalar(
+            select(func.coalesce(func.sum(TestRun.passed), 0)).where(TestRun.suite_id == suite.id)
+        ) or 0
+        failed = db.scalar(
+            select(func.coalesce(func.sum(TestRun.failed), 0)).where(TestRun.suite_id == suite.id)
+        ) or 0
+        checks = passed + failed
+        rows.append({
+            "suite_id": suite.id,
+            "suite_name": suite.name,
+            "total_cases": total_cases,
+            "total_runs": total_runs,
+            "passed_checks": passed,
+            "failed_checks": failed,
+            "pass_rate": round(passed / checks * 100, 2) if checks else 0,
+        })
+    return rows

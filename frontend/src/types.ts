@@ -45,3 +45,14 @@ export interface DashboardSummary {
   failed_checks: number;
   pass_rate: number;
 }
+
+
+export interface SuiteAnalytics {
+  suite_id: number;
+  suite_name: string;
+  total_cases: number;
+  total_runs: number;
+  passed_checks: number;
+  failed_checks: number;
+  pass_rate: number;
+}
