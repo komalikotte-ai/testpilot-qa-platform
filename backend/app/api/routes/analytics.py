@@ -703,3 +703,57 @@ def suite_run_duration_statistics(
         })
     summaries.sort(key=lambda item: (item["p90_duration_ms"], item["runs_measured"]), reverse=True)
     return summaries[:limit]
+
+
+@router.get("/case-execution-freshness")
+def case_execution_freshness(
+    stale_after_days: int = Query(default=30, ge=1, le=365),
+    suite_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+):
+    """Identify test cases that have never run or have not run within the freshness window."""
+    from datetime import datetime, timedelta, timezone
+
+    query = (
+        select(
+            TestCase.id,
+            TestCase.suite_id,
+            TestCase.name,
+            TestCase.target_path,
+            func.max(TestRun.started_at).label("last_executed_at"),
+            func.count(TestResult.id).label("execution_count"),
+        )
+        .outerjoin(TestResult, TestResult.case_id == TestCase.id)
+        .outerjoin(TestRun, TestRun.id == TestResult.run_id)
+        .group_by(TestCase.id, TestCase.suite_id, TestCase.name, TestCase.target_path)
+        .order_by(TestCase.suite_id.asc(), TestCase.name.asc())
+    )
+    if suite_id is not None:
+        query = query.where(TestCase.suite_id == suite_id)
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=stale_after_days)
+    stale_cases = []
+    for row in db.execute(query).all():
+        last_run = row.last_executed_at
+        if last_run is not None and last_run.tzinfo is None:
+            last_run = last_run.replace(tzinfo=timezone.utc)
+        is_never_executed = last_run is None
+        if not is_never_executed and last_run >= cutoff:
+            continue
+        stale_cases.append({
+            "case_id": row.id,
+            "suite_id": row.suite_id,
+            "case_name": row.name,
+            "target_path": row.target_path,
+            "execution_count": row.execution_count,
+            "last_executed_at": last_run,
+            "never_executed": is_never_executed,
+            "days_since_last_execution": None if is_never_executed else max(
+                0, (datetime.now(timezone.utc) - last_run).days
+            ),
+        })
+    return {
+        "stale_after_days": stale_after_days,
+        "total_stale_cases": len(stale_cases),
+        "items": stale_cases,
+    }
