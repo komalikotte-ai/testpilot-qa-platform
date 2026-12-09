@@ -1,0 +1,21 @@
+from app.db.session import SessionLocal
+from app.models.entities import TestSuite, TestCase, TestRun, TestResult
+
+
+
+def test_regression_endpoint_detects_pass_to_fail(client):
+    db=SessionLocal(); s=TestSuite(name="Regression"); db.add(s); db.flush()
+    c=TestCase(suite_id=s.id,name="Home",target_path="/"); db.add(c); db.flush()
+    old=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=1,passed=1,failed=0)
+    new=TestRun(suite_id=s.id,target_url="https://example.com",status="completed_with_failures",total=1,passed=0,failed=1); db.add_all([old,new]); db.flush()
+    db.add_all([TestResult(run_id=old.id,case_id=c.id,case_name=c.name,status="passed",expected_status=200,duration_ms=5),TestResult(run_id=new.id,case_id=c.id,case_name=c.name,status="failed",expected_status=200,actual_status=500,duration_ms=6,error_message="500")]); case_id=c.id; db.commit(); db.close()
+    r=client.get("/api/v1/analytics/regressions"); assert r.status_code==200 and r.json()[0]["case_id"]==case_id
+
+
+def test_case_duration_trends_average_samples(client):
+    db=SessionLocal(); s=TestSuite(name="Duration"); db.add(s); db.flush(); c=TestCase(suite_id=s.id,name="Slow",target_path="/slow"); db.add(c); db.flush()
+    for duration in (100,300):
+        run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=1,passed=1,failed=0); db.add(run); db.flush()
+        db.add(TestResult(run_id=run.id,case_id=c.id,case_name=c.name,status="passed",expected_status=200,actual_status=200,duration_ms=duration))
+    db.commit(); db.close(); data=client.get("/api/v1/analytics/case-duration-trends").json()
+    assert data[0]["sample_count"]==2 and data[0]["average_duration_ms"]==200

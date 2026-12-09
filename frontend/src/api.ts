@@ -1,4 +1,4 @@
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase } from "./types";
+import type { CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -18,6 +18,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<{ status: string }>("/health"),
   dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
+  coverageGaps: () => request<CoverageGap[]>("/api/v1/analytics/coverage-gaps"),
+  suiteStability: (runs = 10) => request<SuiteStabilityMetric[]>(`/api/v1/analytics/suite-stability?runs_per_suite=${runs}`),
+  failureCategoryAnalytics: () => request<FailureCategoryMetric[]>("/api/v1/analytics/failure-categories"),
+  targetHostAnalytics: () => request<TargetHostMetric[]>("/api/v1/analytics/target-hosts"),
+  statusCodeDistribution: () => request<StatusCodeMetric[]>("/api/v1/analytics/status-codes"),
   slowestCases: () => request<SlowCase[]>("/api/v1/analytics/slowest-cases"),
   flakyCases: () => request<FlakyCase[]>("/api/v1/analytics/flaky-cases"),
   failureHotspots: () => request<FailureHotspot[]>("/api/v1/analytics/failure-hotspots"),
@@ -28,6 +33,8 @@ export const api = {
     request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
   updateSuite: (id: number, data: { name?: string; description?: string }) =>
     request<Suite>(`/api/v1/suites/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  playwrightExportUrl: (id: number) => `${API}/api/v1/suites/${id}/export/playwright`,
+  suiteReadinessUrl: (id: number) => `${API}/api/v1/suites/${id}/readiness`,
   exportSuiteUrl: (id: number) => `${API}/api/v1/suites/${id}/export/json`,
   importSuiteJson: (payload: unknown) => request<Suite>("/api/v1/suites/import/json", { method: "POST", body: JSON.stringify(payload) }),
   duplicateSuite: (id: number) =>
@@ -41,6 +48,7 @@ export const api = {
   importCasesCsv: (content: string, suiteId?: number) => request<TestCase[]>(`/api/v1/cases/import-csv${suiteId ? `?suite_id=${suiteId}` : ""}`, { method: "POST", headers: { "Content-Type": "text/csv" }, body: content }),
   bulkCreateCases: (cases: Array<{ suite_id: number; name: string; description?: string; target_path: string; expected_status: number }>) =>
     request<TestCase[]>("/api/v1/cases/bulk", { method: "POST", body: JSON.stringify({ cases }) }),
+  caseHistoryCsvUrl: (id: number) => `${API}/api/v1/cases/${id}/history/export/csv`,
   caseHistory: (id: number) => request<Array<{run_id:number;started_at:string;target_url:string;run_status:string;status:string;expected_status:number;actual_status:number|null;duration_ms:number;error_message:string}>>(`/api/v1/cases/${id}/history`),
   duplicateCase: (id: number) => request<TestCase>(`/api/v1/cases/${id}/duplicate`, { method: "POST" }),
   updateCase: (id: number, data: Partial<Pick<TestCase, "name" | "description" | "target_path" | "expected_status">>) =>
@@ -50,6 +58,7 @@ export const api = {
   bulkDeleteCases: (ids: number[]) =>
     request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
   searchResults: (status = "", caseName = "") => request<SearchResult[]>(`/api/v1/runs/results/search?${new URLSearchParams({ ...(status ? {status} : {}), ...(caseName.trim() ? {case_contains:caseName.trim()} : {}) }).toString()}`),
+  resultsCsvUrl: (status = "", caseName = "") => `${API}/api/v1/runs/results/export/csv?${new URLSearchParams({ ...(status ? {status} : {}), ...(caseName.trim() ? {case_contains:caseName.trim()} : {}) }).toString()}`,
   compareRuns: (first: number, second: number) => request<RunComparison>(`/api/v1/runs/compare?first_run_id=${first}&second_run_id=${second}`),
   runs: (limit = 50, offset = 0) => request<TestRun[]>(`/api/v1/runs?limit=${limit}&offset=${offset}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
@@ -60,4 +69,6 @@ export const api = {
   executeSelected: (suiteId: number, caseIds: number[], target_url: string) => request<TestRun>(`/api/v1/suites/${suiteId}/runs/selected`, { method: "POST", body: JSON.stringify({ case_ids: caseIds, target_url }) }),
   execute: (suiteId: number, target_url: string) =>
     request<TestRun>(`/api/v1/suites/${suiteId}/runs`, { method: "POST", body: JSON.stringify({ target_url }) }),
+  regressions: (limit = 50) => request<RegressionMetric[]>(`/api/v1/analytics/regressions?limit=${limit}`),
+  caseDurationTrends: (limit = 20, samples = 10) => request<CaseDurationTrend[]>(`/api/v1/analytics/case-duration-trends?limit=${limit}&samples=${samples}`),
 };

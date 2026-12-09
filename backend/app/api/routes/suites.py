@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.db.session import get_db
@@ -135,3 +136,44 @@ def import_suite_json(payload: dict = Body(...), db: Session = Depends(get_db)):
     db.commit()
     db.refresh(suite)
     return serialize_suite(db, suite)
+
+
+@router.get("/{suite_id}/readiness")
+def suite_readiness(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    cases = db.scalars(select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.id)).all()
+    path_counts = {}
+    for case in cases:
+        normalized = case.target_path.rstrip("/") or "/"
+        path_counts[normalized] = path_counts.get(normalized, 0) + 1
+    duplicate_paths = sorted(path for path, count in path_counts.items() if count > 1)
+    has_descriptions = bool(cases) and all(bool(case.description.strip()) for case in cases)
+    checks = [
+        {"key": "has_cases", "passed": len(cases) > 0, "message": "Suite contains at least one test case." if cases else "Suite has no test cases."},
+        {"key": "unique_paths", "passed": not duplicate_paths, "message": "Test paths are unique." if not duplicate_paths else "Duplicate target paths: " + ", ".join(duplicate_paths)},
+        {"key": "descriptions", "passed": has_descriptions, "message": "Every test case has a description." if has_descriptions else "Some test cases are missing descriptions."},
+    ]
+    return {"suite_id": suite.id, "suite_name": suite.name, "ready": all(item["passed"] for item in checks), "case_count": len(cases), "checks": checks}
+
+
+@router.get("/{suite_id}/export/playwright", response_class=PlainTextResponse)
+def export_suite_playwright(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    import json
+    cases = db.scalars(select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.id)).all()
+    lines = ["import { test, expect } from '@playwright/test';", "",
+        f"const suiteName = {json.dumps(suite.name, ensure_ascii=True)};",
+        "const baseUrl = process.env.TESTPILOT_BASE_URL || 'https://example.com';", "",
+        "test.describe(suiteName, () => {"]
+    for case in cases:
+        lines.extend([f"  test({json.dumps(case.name, ensure_ascii=True)}, async ({{ page }}) => {{",
+            f"    const target = new URL({json.dumps(case.target_path, ensure_ascii=True)}, baseUrl);",
+            "    const response = await page.goto(target.toString());",
+            f"    expect(response?.status()).toBe({case.expected_status});", "  });", ""])
+    lines.append("});")
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="testpilot-suite-{suite_id}.spec.ts"'})

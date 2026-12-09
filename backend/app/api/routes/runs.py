@@ -1,3 +1,4 @@
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 import csv
@@ -88,6 +89,8 @@ def list_runs(
     suite_id: int | None = Query(default=None, ge=1),
     run_status: str | None = Query(default=None, pattern="^(running|completed|completed_with_failures)$"),
     target_contains: str | None = Query(default=None, min_length=1, max_length=255),
+    started_after: datetime | None = Query(default=None),
+    started_before: datetime | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     query = select(TestRun).options(selectinload(TestRun.results))
@@ -97,6 +100,12 @@ def list_runs(
         query = query.where(TestRun.status == run_status)
     if target_contains:
         query = query.where(TestRun.target_url.ilike(f"%{target_contains.strip()}%"))
+    if started_after and started_before and started_after > started_before:
+        raise HTTPException(422, "started_after must be earlier than or equal to started_before")
+    if started_after:
+        query = query.where(TestRun.started_at >= started_after)
+    if started_before:
+        query = query.where(TestRun.started_at <= started_before)
     query = query.order_by(TestRun.id.desc()).limit(limit).offset(offset)
     return db.scalars(query).all()
 
@@ -274,3 +283,28 @@ def delete_run(run_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Test run not found")
     db.delete(run)
     db.commit()
+
+
+@router.get("/runs/results/export/csv")
+def export_filtered_results_csv(
+    status_filter: str | None = Query(default=None, alias="status", pattern="^(passed|failed)$"),
+    case_contains: str | None = Query(default=None, min_length=1, max_length=160),
+    suite_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+):
+    query = select(TestResult, TestRun).join(TestRun, TestResult.run_id == TestRun.id)
+    if status_filter:
+        query = query.where(TestResult.status == status_filter)
+    if case_contains and case_contains.strip():
+        query = query.where(TestResult.case_name.ilike("%" + case_contains.strip() + "%"))
+    if suite_id is not None:
+        query = query.where(TestRun.suite_id == suite_id)
+    rows = db.execute(query.order_by(TestRun.started_at.desc(), TestResult.id.desc())).all()
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["run_id", "suite_id", "started_at", "target_url", "case_id", "case_name", "status", "expected_status", "actual_status", "duration_ms", "error_message"])
+    for result, run in rows:
+        writer.writerow([run.id, run.suite_id, run.started_at.isoformat(), run.target_url, result.case_id, result.case_name, result.status, result.expected_status, result.actual_status if result.actual_status is not None else "", result.duration_ms, result.error_message])
+    output.seek(0)
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="testpilot-filtered-results.csv"'})

@@ -93,3 +93,22 @@ export interface FlakyCase { case_id:number; case_name:string; passed:number; fa
 
 
 export interface SlowCase { case_id:number; case_name:string; sample_count:number; average_duration_ms:number; maximum_duration_ms:number; }
+
+
+export interface StatusCodeMetric { actual_status:number|null; label:string; result_count:number; failed_count:number; share_percent:number; }
+
+
+export interface TargetHostMetric { host:string; runs:number; passed_checks:number; failed_checks:number; failed_runs:number; pass_rate:number; failed_run_rate:number; }
+
+
+export interface FailureCategoryMetric { category:string; failure_count:number; affected_cases:number; latest_failure_at:string; }
+
+
+export interface SuiteStabilityMetric { suite_id:number; suite_name:string; runs_observed:number; stable_runs:number; unstable_runs:number; stability_rate:number; }
+
+
+export interface CoverageGap { case_id:number; suite_id:number; suite_name:string; case_name:string; target_path:string; }
+
+export interface RegressionMetric { case_id:number; case_name:string; previous_run_at:string; latest_run_at:string; latest_error:string; }
+
+export interface CaseDurationTrend { case_id:number; case_name:string; sample_count:number; latest_duration_ms:number; average_duration_ms:number; minimum_duration_ms:number; maximum_duration_ms:number; duration_change_ms:number; }

@@ -908,3 +908,201 @@ def test_bulk_delete_runs_is_atomic_when_any_id_is_missing(client):
 def test_bulk_delete_runs_rejects_duplicate_or_empty_ids(client):
     assert client.post("/api/v1/runs/bulk-delete", json={"ids": []}).status_code == 422
     assert client.post("/api/v1/runs/bulk-delete", json={"ids": [1, 1]}).status_code == 422
+
+
+def test_run_history_filters_by_inclusive_date_range(client):
+    from datetime import datetime, timezone
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    suite = client.post("/api/v1/suites", json={"name": "Date filter suite"}).json()
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=0, passed=0, failed=0, started_at=datetime(2026, 1, 1, tzinfo=timezone.utc)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=0, passed=0, failed=0, started_at=datetime(2026, 1, 3, tzinfo=timezone.utc)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=0, passed=0, failed=0, started_at=datetime(2026, 1, 5, tzinfo=timezone.utc)),
+        ]); db.commit()
+    response = client.get("/api/v1/runs?started_after=2026-01-02T00:00:00Z&started_before=2026-01-04T00:00:00Z")
+    assert response.status_code == 200 and len(response.json()) == 1
+    assert response.json()[0]["started_at"].startswith("2026-01-03")
+
+
+def test_run_history_rejects_reversed_date_range(client):
+    assert client.get("/api/v1/runs?started_after=2026-02-01T00:00:00Z&started_before=2026-01-01T00:00:00Z").status_code == 422
+
+
+def test_filtered_result_csv_export_applies_status_and_case_filters(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Filtered CSV suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=2, passed=1, failed=1)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=801, case_name="Checkout", status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="Server error"),
+            TestResult(run_id=run.id, case_id=802, case_name="Homepage", status="passed", expected_status=200, actual_status=200, duration_ms=5, error_message=""),
+        ]); db.commit()
+    response = client.get("/api/v1/runs/results/export/csv?status=failed&case_contains=check")
+    assert response.status_code == 200 and "Checkout" in response.text and "Homepage" not in response.text
+
+
+def test_filtered_result_csv_export_rejects_unknown_status(client):
+    assert client.get("/api/v1/runs/results/export/csv?status=skipped").status_code == 422
+
+
+def test_case_history_csv_export_supports_failed_filter(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Case CSV suite"}).json()
+    case = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Login history", "target_path": "/login", "expected_status": 200}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add(run); db.flush()
+        db.add(TestResult(run_id=run.id, case_id=case["id"], case_name=case["name"], status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="failed"))
+        db.commit()
+    response = client.get(f"/api/v1/cases/{case['id']}/history/export/csv?status=failed")
+    assert response.status_code == 200 and "Login history" in response.text and "failed" in response.text
+
+
+def test_case_history_csv_export_returns_not_found_for_unknown_case(client):
+    assert client.get("/api/v1/cases/999/history/export/csv").status_code == 404
+
+
+def test_suite_readiness_reports_empty_suite_as_not_ready(client):
+    suite = client.post("/api/v1/suites", json={"name": "Empty readiness suite"}).json()
+    response = client.get(f"/api/v1/suites/{suite['id']}/readiness")
+    assert response.status_code == 200 and response.json()["ready"] is False
+    assert response.json()["checks"][0]["key"] == "has_cases"
+
+
+def test_suite_readiness_detects_duplicate_paths_and_missing_descriptions(client):
+    suite = client.post("/api/v1/suites", json={"name": "Readiness checks"}).json()
+    for name in ("First path", "Second path"):
+        client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": name, "target_path": "/login", "expected_status": 200})
+    response = client.get(f"/api/v1/suites/{suite['id']}/readiness")
+    checks = {item["key"]: item for item in response.json()["checks"]}
+    assert checks["unique_paths"]["passed"] is False and checks["descriptions"]["passed"] is False
+
+
+def test_suite_readiness_returns_not_found_for_unknown_suite(client):
+    assert client.get("/api/v1/suites/999/readiness").status_code == 404
+
+
+def test_status_code_distribution_groups_actual_responses_and_failure_counts(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Status distribution suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=3, passed=1, failed=2)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=901, case_name="A", status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""),
+            TestResult(run_id=run.id, case_id=902, case_name="B", status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="500"),
+            TestResult(run_id=run.id, case_id=903, case_name="C", status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="500"),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/status-codes")
+    by_code = {item["label"]: item for item in response.json()}
+    assert response.status_code == 200 and by_code["500"]["result_count"] == 2
+    assert by_code["500"]["failed_count"] == 2 and by_code["500"]["share_percent"] == 66.67
+
+
+def test_status_code_distribution_validates_limit(client):
+    assert client.get("/api/v1/analytics/status-codes?limit=0").status_code == 422
+
+
+def test_target_host_analytics_groups_ports_and_schemes_by_hostname(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    suite = client.post("/api/v1/suites", json={"name": "Target host suite"}).json()
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=2, passed=2, failed=0),
+            TestRun(suite_id=suite["id"], target_url="http://example.com:8080", status="completed_with_failures", total=2, passed=1, failed=1),
+            TestRun(suite_id=suite["id"], target_url="https://other.example", status="completed", total=1, passed=1, failed=0),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/target-hosts")
+    example = next(item for item in response.json() if item["host"] == "example.com")
+    assert response.status_code == 200 and example["runs"] == 2 and example["failed_runs"] == 1
+    assert example["pass_rate"] == 75.0 and example["failed_run_rate"] == 50.0
+
+
+def test_target_host_analytics_validates_limit(client):
+    assert client.get("/api/v1/analytics/target-hosts?limit=0").status_code == 422
+
+
+def test_failure_category_analytics_classifies_timeout_server_and_client_errors(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Failure categories suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=3, passed=0, failed=3)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=1001, case_name="Timeout", status="failed", expected_status=200, actual_status=None, duration_ms=1000, error_message="Navigation timeout"),
+            TestResult(run_id=run.id, case_id=1002, case_name="Server", status="failed", expected_status=200, actual_status=503, duration_ms=20, error_message="HTTP 503"),
+            TestResult(run_id=run.id, case_id=1003, case_name="Client", status="failed", expected_status=200, actual_status=404, duration_ms=20, error_message="HTTP 404"),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/failure-categories")
+    by_category = {item["category"]: item for item in response.json()}
+    assert response.status_code == 200 and by_category["timeout"]["failure_count"] == 1
+    assert by_category["server_error"]["failure_count"] == 1 and by_category["client_error"]["failure_count"] == 1
+
+
+def test_failure_category_analytics_validates_limit(client):
+    assert client.get("/api/v1/analytics/failure-categories?limit=0").status_code == 422
+
+
+def test_suite_playwright_export_generates_spec_with_path_and_expected_status(client):
+    suite = client.post("/api/v1/suites", json={"name": 'Checkout "smoke"', "description": "Generated spec"}).json()
+    client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Payment page", "target_path": "/checkout?mode=card", "expected_status": 201})
+    response = client.get(f"/api/v1/suites/{suite['id']}/export/playwright")
+    assert response.status_code == 200
+    assert "import { test, expect } from '@playwright/test';" in response.text
+    assert 'new URL("/checkout?mode=card", baseUrl)' in response.text
+    assert "expect(response?.status()).toBe(201)" in response.text and "TESTPILOT_BASE_URL" in response.text
+
+
+def test_suite_playwright_export_returns_not_found_for_unknown_suite(client):
+    assert client.get("/api/v1/suites/999/export/playwright").status_code == 404
+
+
+def test_suite_stability_uses_latest_completed_runs_and_excludes_running(client):
+    from datetime import datetime, timedelta, timezone
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    suite = client.post("/api/v1/suites", json={"name": "Stability suite"}).json()
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0, started_at=now - timedelta(minutes=3)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1, started_at=now - timedelta(minutes=2)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="running", total=1, passed=0, failed=0, started_at=now - timedelta(minutes=1)),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/suite-stability?runs_per_suite=2")
+    metric = next(item for item in response.json() if item["suite_id"] == suite["id"])
+    assert response.status_code == 200 and metric["runs_observed"] == 2
+    assert metric["stable_runs"] == 1 and metric["stability_rate"] == 50.0
+
+
+def test_suite_stability_validates_window(client):
+    assert client.get("/api/v1/analytics/suite-stability?runs_per_suite=0").status_code == 422
+
+
+def test_coverage_gaps_returns_only_cases_without_saved_results(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Coverage suite"}).json()
+    covered = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Covered", "target_path": "/", "expected_status": 200}).json()
+    uncovered = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Not covered", "target_path": "/health", "expected_status": 200}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0)
+        db.add(run); db.flush()
+        db.add(TestResult(run_id=run.id, case_id=covered["id"], case_name="Covered", status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""))
+        db.commit()
+    response = client.get(f"/api/v1/analytics/coverage-gaps?suite_id={suite['id']}")
+    assert response.status_code == 200 and [item["case_id"] for item in response.json()] == [uncovered["id"]]
+    assert response.json()[0]["suite_name"] == "Coverage suite"
+
+
+def test_coverage_gaps_validates_suite_filter_and_limit(client):
+    assert client.get("/api/v1/analytics/coverage-gaps?suite_id=0").status_code == 422
+    assert client.get("/api/v1/analytics/coverage-gaps?limit=0").status_code == 422

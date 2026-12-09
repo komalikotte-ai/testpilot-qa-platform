@@ -162,3 +162,113 @@ def slowest_cases(
         "average_duration_ms": float(row.average_duration_ms or 0),
         "maximum_duration_ms": row.maximum_duration_ms,
     } for row in rows]
+
+
+@router.get("/status-codes")
+def status_code_distribution(limit: int = Query(default=12, ge=1, le=50), db: Session = Depends(get_db)):
+    from sqlalchemy import case
+    rows = db.execute(select(TestResult.actual_status, func.count(TestResult.id).label("result_count"),
+        func.sum(case((TestResult.status == "failed", 1), else_=0)).label("failed_count"))
+        .group_by(TestResult.actual_status).order_by(func.count(TestResult.id).desc()).limit(limit)).all()
+    total = sum(row.result_count for row in rows)
+    return [{"actual_status": row.actual_status, "label": str(row.actual_status) if row.actual_status is not None else "No response",
+        "result_count": row.result_count, "failed_count": int(row.failed_count or 0),
+        "share_percent": round(row.result_count / total * 100, 2) if total else 0} for row in rows]
+
+
+@router.get("/target-hosts")
+def target_host_analytics(limit: int = Query(default=10, ge=1, le=50), db: Session = Depends(get_db)):
+    from urllib.parse import urlparse
+    runs = db.scalars(select(TestRun).order_by(TestRun.started_at.desc())).all()
+    grouped = {}
+    for run in runs:
+        host = (urlparse(run.target_url).hostname or "unknown").lower()
+        item = grouped.setdefault(host, {"host": host, "runs": 0, "passed_checks": 0, "failed_checks": 0, "failed_runs": 0})
+        item["runs"] += 1; item["passed_checks"] += run.passed; item["failed_checks"] += run.failed
+        item["failed_runs"] += int(run.failed > 0)
+    rows = list(grouped.values())
+    for item in rows:
+        checks = item["passed_checks"] + item["failed_checks"]
+        item["pass_rate"] = round(item["passed_checks"] / checks * 100, 2) if checks else 0
+        item["failed_run_rate"] = round(item["failed_runs"] / item["runs"] * 100, 2) if item["runs"] else 0
+    return sorted(rows, key=lambda item: (item["runs"], item["failed_run_rate"]), reverse=True)[:limit]
+
+
+@router.get("/failure-categories")
+def failure_category_analytics(limit: int = Query(default=10, ge=1, le=30), db: Session = Depends(get_db)):
+    rows = db.execute(select(TestResult, TestRun.started_at).join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestResult.status == "failed").order_by(TestRun.started_at.desc())).all()
+    categories = {}
+    for result, started_at in rows:
+        message = (result.error_message or "").lower()
+        if "timeout" in message or "timed out" in message:
+            category = "timeout"
+        elif result.actual_status is None:
+            category = "network_or_navigation"
+        elif result.actual_status >= 500:
+            category = "server_error"
+        elif result.actual_status >= 400:
+            category = "client_error"
+        elif result.actual_status != result.expected_status:
+            category = "status_mismatch"
+        else:
+            category = "other"
+        item = categories.setdefault(category, {"category": category, "failure_count": 0, "affected_cases": set(), "latest_failure_at": started_at})
+        item["failure_count"] += 1; item["affected_cases"].add(result.case_id)
+        if started_at > item["latest_failure_at"]:
+            item["latest_failure_at"] = started_at
+    output = [{"category": item["category"], "failure_count": item["failure_count"], "affected_cases": len(item["affected_cases"]), "latest_failure_at": item["latest_failure_at"]} for item in categories.values()]
+    return sorted(output, key=lambda item: item["failure_count"], reverse=True)[:limit]
+
+
+@router.get("/suite-stability")
+def suite_stability(runs_per_suite: int = Query(default=10, ge=1, le=50), db: Session = Depends(get_db)):
+    suites = db.scalars(select(TestSuite).order_by(TestSuite.name)).all()
+    output = []
+    for suite in suites:
+        completed = db.scalars(select(TestRun).where(TestRun.suite_id == suite.id, TestRun.status != "running")
+            .order_by(TestRun.started_at.desc(), TestRun.id.desc()).limit(runs_per_suite)).all()
+        stable = sum(1 for run in completed if run.failed == 0)
+        output.append({"suite_id": suite.id, "suite_name": suite.name, "runs_observed": len(completed),
+            "stable_runs": stable, "unstable_runs": len(completed) - stable,
+            "stability_rate": round(stable / len(completed) * 100, 2) if completed else 0})
+    return output
+
+
+@router.get("/coverage-gaps")
+def test_coverage_gaps(suite_id: int | None = Query(default=None, ge=1), limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    query = (select(TestCase.id, TestCase.suite_id, TestSuite.name, TestCase.name, TestCase.target_path)
+        .join(TestSuite, TestSuite.id == TestCase.suite_id)
+        .where(~select(TestResult.id).where(TestResult.case_id == TestCase.id).exists())
+        .order_by(TestSuite.name, TestCase.name))
+    if suite_id is not None:
+        query = query.where(TestCase.suite_id == suite_id)
+    rows = db.execute(query.limit(limit)).all()
+    return [{"case_id": row[0], "suite_id": row[1], "suite_name": row[2], "case_name": row[3], "target_path": row[4]} for row in rows]
+
+
+@router.get("/regressions")
+def regressions(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    rows=db.execute(select(TestResult,TestRun.started_at).join(TestRun,TestResult.run_id==TestRun.id).order_by(TestRun.started_at.desc(),TestResult.id.desc())).all()
+    grouped={}
+    for result,at in rows:
+        history=grouped.setdefault(result.case_id,[])
+        if len(history)<2: history.append((result,at))
+    output=[]
+    for case_id,h in grouped.items():
+        if len(h)==2 and h[0][0].status=="failed" and h[1][0].status=="passed":
+            output.append({"case_id":case_id,"case_name":h[0][0].case_name,"previous_run_at":h[1][1],"latest_run_at":h[0][1],"latest_error":h[0][0].error_message})
+    return sorted(output,key=lambda x:x["latest_run_at"],reverse=True)[:limit]
+
+
+@router.get("/case-duration-trends")
+def case_duration_trends(limit:int=Query(default=20,ge=1,le=100),samples:int=Query(default=10,ge=2,le=50),db:Session=Depends(get_db)):
+    rows=db.execute(select(TestResult,TestRun.started_at).join(TestRun,TestResult.run_id==TestRun.id).order_by(TestRun.started_at.desc())).all(); grouped={}
+    for r,at in rows:
+        item=grouped.setdefault(r.case_id,{"case_id":r.case_id,"case_name":r.case_name,"durations":[]})
+        if len(item["durations"])<samples:item["durations"].append(r.duration_ms)
+    out=[]
+    for item in grouped.values():
+        d=item["durations"]
+        if len(d)>=2:out.append({"case_id":item["case_id"],"case_name":item["case_name"],"sample_count":len(d),"latest_duration_ms":d[0],"average_duration_ms":round(sum(d)/len(d),2),"minimum_duration_ms":min(d),"maximum_duration_ms":max(d),"duration_change_ms":d[0]-d[-1]})
+    return sorted(out,key=lambda x:x["average_duration_ms"],reverse=True)[:limit]
