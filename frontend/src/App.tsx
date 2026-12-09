@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -35,6 +35,9 @@ export default function App() {
   const [compareFirst, setCompareFirst] = useState("");
   const [compareSecond, setCompareSecond] = useState("");
   const [runComparison, setRunComparison] = useState<RunComparison | null>(null);
+  const [resultStatus, setResultStatus] = useState("");
+  const [resultCaseSearch, setResultCaseSearch] = useState("");
+  const [resultMatches, setResultMatches] = useState<SearchResult[]>([]);
   const [editingCaseId, setEditingCaseId] = useState<number | null>(null);
   const [caseHistory, setCaseHistory] = useState<Record<number, Array<{run_id:number;started_at:string;target_url:string;run_status:string;status:string;expected_status:number;actual_status:number|null;duration_ms:number;error_message:string}>>>({});
   const [editCaseName, setEditCaseName] = useState("");
@@ -294,6 +297,8 @@ export default function App() {
           </div>}
 
           {tab === "runs" && <section className="panel"><PanelTitle title="Execution history" subtitle={`${visibleRuns.length} of ${runs.length} recorded run(s)`} />
+            <div className="result-search-toolbar"><input aria-label="Search result case name" placeholder="Find case results by name…" value={resultCaseSearch} onChange={(e) => setResultCaseSearch(e.target.value)} /><select aria-label="Filter result status" value={resultStatus} onChange={(e) => setResultStatus(e.target.value)}><option value="">All case outcomes</option><option value="failed">Failed</option><option value="passed">Passed</option></select><button className="small-btn" disabled={busy} onClick={() => void perform(async () => setResultMatches(await api.searchResults(resultStatus, resultCaseSearch)), "Result search completed.")}>Search results</button></div>
+            {resultMatches.length > 0 && <div className="result-search-list">{resultMatches.map((item) => <div key={`${item.run_id}-${item.case_id}`}><strong>Run #{item.run_id} · {item.case_name}</strong><span>{item.status} · expected {item.expected_status}, actual {item.actual_status ?? "N/A"} · {item.duration_ms}ms · {item.target_url}</span>{item.error_message && <small>{item.error_message}</small>}</div>)}</div>}
             <div className="run-compare-toolbar"><input aria-label="First run ID" type="number" min="1" placeholder="First run ID" value={compareFirst} onChange={(e) => setCompareFirst(e.target.value)} /><input aria-label="Second run ID" type="number" min="1" placeholder="Second run ID" value={compareSecond} onChange={(e) => setCompareSecond(e.target.value)} /><button className="small-btn" disabled={busy || !compareFirst || !compareSecond} onClick={() => void perform(async () => { const result = await api.compareRuns(Number(compareFirst), Number(compareSecond)); setRunComparison(result); }, "Run comparison loaded.")}>Compare runs</button></div>
             {runComparison && <div className="run-comparison"><strong>Comparison: #{runComparison.first_run_id} vs #{runComparison.second_run_id}</strong>{runComparison.cases.length === 0 ? <p>No case results are available in these runs.</p> : runComparison.cases.map((item) => <div className="result-line" key={item.case_id}><strong>{item.case_name}</strong><span>{item.first_status} → {item.second_status}</span><span>{item.first_duration_ms ?? "—"}ms → {item.second_duration_ms ?? "—"}ms</span>{item.status_changed && <em>Status changed</em>}</div>)}<button className="small-btn muted" onClick={() => setRunComparison(null)}>Close comparison</button></div>}
             <div className="run-toolbar"><div className="run-filters"><input aria-label="Search target URL" placeholder="Search target URL…" value={runTargetSearch} onChange={(e) => setRunTargetSearch(e.target.value)} /><select aria-label="Filter runs by suite" value={runSuiteFilter} onChange={(e) => setRunSuiteFilter(e.target.value)}><option value="all">All suites</option>{suites.map((suite) => <option key={suite.id} value={suite.id}>{suite.name}</option>)}</select><select aria-label="Filter runs by result" value={runStatusFilter} onChange={(e) => setRunStatusFilter(e.target.value)}><option value="all">All results</option><option value="completed">Completed</option><option value="failed">Has failures</option></select></div><a className="export-btn" href={`${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/v1/runs/export/csv`}>↓ Export CSV</a></div>

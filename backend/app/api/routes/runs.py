@@ -59,6 +59,28 @@ def execute_selected_cases(suite_id: int, payload: SelectedRunCreate, db: Sessio
     return db.scalar(select(TestRun).where(TestRun.id == run.id).options(selectinload(TestRun.results)))
 
 
+@router.get("/runs/results/search")
+def search_run_results(
+    status_filter: str | None = Query(default=None, alias="status", pattern="^(passed|failed)$"),
+    case_contains: str | None = Query(default=None, min_length=1, max_length=160),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    query = select(TestResult, TestRun).join(TestRun, TestResult.run_id == TestRun.id)
+    if status_filter:
+        query = query.where(TestResult.status == status_filter)
+    if case_contains and case_contains.strip():
+        query = query.where(TestResult.case_name.ilike(f\"%{case_contains.strip()}%\"))
+    rows = db.execute(query.order_by(TestRun.started_at.desc(), TestResult.id.desc()).limit(limit)).all()
+    return [{
+        "run_id": run.id, "suite_id": run.suite_id, "target_url": run.target_url,
+        "started_at": run.started_at, "case_id": result.case_id, "case_name": result.case_name,
+        "status": result.status, "expected_status": result.expected_status,
+        "actual_status": result.actual_status, "duration_ms": result.duration_ms,
+        "error_message": result.error_message,
+    } for result, run in rows]
+
+
 @router.get("/runs", response_model=list[RunOut])
 def list_runs(
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of runs to return."),
