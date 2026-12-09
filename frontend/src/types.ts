@@ -112,3 +112,20 @@ export interface CoverageGap { case_id:number; suite_id:number; suite_name:strin
 export interface RegressionMetric { case_id:number; case_name:string; previous_run_at:string; latest_run_at:string; latest_error:string; }
 
 export interface CaseDurationTrend { case_id:number; case_name:string; sample_count:number; latest_duration_ms:number; average_duration_ms:number; minimum_duration_ms:number; maximum_duration_ms:number; duration_change_ms:number; }
+
+export interface ExecutionCalendarDay { date:string; runs:number; passed:number; failed:number; pass_rate:number; }
+
+export interface StatusMismatch { run_id:number; suite_id:number; case_id:number; case_name:string; expected_status:number; actual_status:number|null; started_at:string; error_message:string; }
+
+export interface SuiteComparisonSummary { suite_id:number; suite_name:string; case_count:number; run_count:number; passed_checks:number; failed_checks:number; pass_rate:number; }
+export interface SuiteComparison { first:SuiteComparisonSummary; second:SuiteComparisonSummary; pass_rate_difference:number; }
+
+export interface SlowExecution { run_id:number; suite_id:number; case_id:number; case_name:string; duration_ms:number; status:string; started_at:string; threshold_ms:number; }
+
+export interface RecentFailures { total:number; limit:number; offset:number; items:SearchResult[]; }
+
+export interface EndpointReliability { target_path:string; checks:number; passed:number; failed:number; pass_rate:number; }
+
+export interface RunIntegrity { run_id:number; stored_total:number; actual_total:number; stored_passed:number; actual_passed:number; stored_failed:number; actual_failed:number; integrity_ok:boolean; issues:string[]; }
+
+export interface CaseExecutionFrequency { case_id:number; suite_id:number; case_name:string; target_path:string; execution_count:number; last_executed_at:string|null; never_executed:boolean; }

@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.entities import TestSuite, TestCase, TestRun, TestResult
@@ -272,3 +272,94 @@ def case_duration_trends(limit:int=Query(default=20,ge=1,le=100),samples:int=Que
         d=item["durations"]
         if len(d)>=2:out.append({"case_id":item["case_id"],"case_name":item["case_name"],"sample_count":len(d),"latest_duration_ms":d[0],"average_duration_ms":round(sum(d)/len(d),2),"minimum_duration_ms":min(d),"maximum_duration_ms":max(d),"duration_change_ms":d[0]-d[-1]})
     return sorted(out,key=lambda x:x["average_duration_ms"],reverse=True)[:limit]
+
+@router.get("/execution-calendar")
+def execution_calendar(days:int=Query(default=30,ge=1,le=180),db:Session=Depends(get_db)):
+    today=datetime.now(timezone.utc).date(); start=today-timedelta(days=days-1)
+    runs=db.scalars(select(TestRun).where(TestRun.started_at>=datetime.combine(start,datetime.min.time(),tzinfo=timezone.utc))).all()
+    daily={(start+timedelta(days=i)).isoformat():{"date":(start+timedelta(days=i)).isoformat(),"runs":0,"passed":0,"failed":0} for i in range(days)}
+    for run in runs:
+        key=run.started_at.date().isoformat()
+        if key in daily:daily[key]["runs"]+=1;daily[key]["passed"]+=run.passed;daily[key]["failed"]+=run.failed
+    for item in daily.values():
+        total=item["passed"]+item["failed"];item["pass_rate"]=round(item["passed"]/total*100,2) if total else 0
+    return list(daily.values())
+
+
+@router.get("/status-mismatches")
+def status_mismatches(limit:int=Query(default=100,ge=1,le=500),suite_id:int|None=Query(default=None,ge=1),db:Session=Depends(get_db)):
+    q=select(TestResult,TestRun).join(TestRun,TestResult.run_id==TestRun.id).where(TestResult.status=="failed",or_(TestResult.actual_status.is_(None),TestResult.actual_status!=TestResult.expected_status))
+    if suite_id is not None:q=q.where(TestRun.suite_id==suite_id)
+    rows=db.execute(q.order_by(TestRun.started_at.desc()).limit(limit)).all()
+    return [{"run_id":run.id,"suite_id":run.suite_id,"case_id":r.case_id,"case_name":r.case_name,"expected_status":r.expected_status,"actual_status":r.actual_status,"started_at":run.started_at,"error_message":r.error_message} for r,run in rows]
+
+
+@router.get("/suite-comparison")
+def suite_comparison(first_suite_id:int=Query(ge=1),second_suite_id:int=Query(ge=1),db:Session=Depends(get_db)):
+    from fastapi import HTTPException
+    if first_suite_id==second_suite_id:raise HTTPException(422,"Choose two different suites")
+    suites=db.scalars(select(TestSuite).where(TestSuite.id.in_([first_suite_id,second_suite_id]))).all(); by_id={s.id:s for s in suites}
+    if len(by_id)!=2:raise HTTPException(404,"One or both suites were not found")
+    output=[]
+    for sid in (first_suite_id,second_suite_id):
+        suite=by_id[sid]; runs=db.scalars(select(TestRun).where(TestRun.suite_id==sid,TestRun.status!="running")).all()
+        passed=sum(r.passed for r in runs); failed=sum(r.failed for r in runs); checks=passed+failed
+        cases=db.scalar(select(func.count()).select_from(TestCase).where(TestCase.suite_id==sid)) or 0
+        output.append({"suite_id":sid,"suite_name":suite.name,"case_count":cases,"run_count":len(runs),"passed_checks":passed,"failed_checks":failed,"pass_rate":round(passed/checks*100,2) if checks else 0})
+    return {"first":output[0],"second":output[1],"pass_rate_difference":round(output[0]["pass_rate"]-output[1]["pass_rate"],2)}
+
+
+@router.get("/slow-executions")
+def slow_executions(threshold_ms:int=Query(default=3000,ge=1,le=120000),limit:int=Query(default=50,ge=1,le=200),db:Session=Depends(get_db)):
+    rows=db.execute(select(TestResult,TestRun.suite_id,TestRun.id,TestRun.started_at).join(TestRun,TestResult.run_id==TestRun.id).where(TestResult.duration_ms>=threshold_ms).order_by(TestResult.duration_ms.desc()).limit(limit)).all()
+    return [{"run_id":rid,"suite_id":sid,"case_id":r.case_id,"case_name":r.case_name,"duration_ms":r.duration_ms,"status":r.status,"started_at":at,"threshold_ms":threshold_ms} for r,sid,rid,at in rows]
+
+
+@router.get("/recent-failures")
+def recent_failures(limit:int=Query(default=50,ge=1,le=200),offset:int=Query(default=0,ge=0),suite_id:int|None=Query(default=None,ge=1),case_contains:str|None=Query(default=None,min_length=1,max_length=160),db:Session=Depends(get_db)):
+    q=select(TestResult,TestRun).join(TestRun,TestResult.run_id==TestRun.id).where(TestResult.status=="failed")
+    if suite_id is not None:q=q.where(TestRun.suite_id==suite_id)
+    if case_contains and case_contains.strip():q=q.where(TestResult.case_name.ilike("%"+case_contains.strip()+"%"))
+    total=db.scalar(select(func.count()).select_from(q.subquery())) or 0
+    rows=db.execute(q.order_by(TestRun.started_at.desc(),TestResult.id.desc()).limit(limit).offset(offset)).all()
+    return {"total":total,"limit":limit,"offset":offset,"items":[{"run_id":run.id,"suite_id":run.suite_id,"target_url":run.target_url,"started_at":run.started_at,"case_id":r.case_id,"case_name":r.case_name,"expected_status":r.expected_status,"actual_status":r.actual_status,"duration_ms":r.duration_ms,"error_message":r.error_message} for r,run in rows]}
+
+
+@router.get("/endpoint-reliability")
+def endpoint_reliability(limit:int=Query(default=50,ge=1,le=200),db:Session=Depends(get_db)):
+    rows=db.execute(select(TestCase.target_path,TestResult.status).join(TestResult,TestResult.case_id==TestCase.id)).all(); grouped={}
+    for path,status_value in rows:
+        item=grouped.setdefault(path,{"target_path":path,"checks":0,"passed":0,"failed":0});item["checks"]+=1
+        if status_value=="passed":item["passed"]+=1
+        elif status_value=="failed":item["failed"]+=1
+    output=list(grouped.values())
+    for item in output:item["pass_rate"]=round(item["passed"]/item["checks"]*100,2) if item["checks"] else 0
+    return sorted(output,key=lambda x:(x["checks"],x["pass_rate"]),reverse=True)[:limit]
+
+
+@router.get("/run-integrity")
+def run_integrity(limit:int=Query(default=100,ge=1,le=500),db:Session=Depends(get_db)):
+    runs=db.scalars(select(TestRun).order_by(TestRun.started_at.desc(),TestRun.id.desc()).limit(limit)).all(); output=[]
+    for run in runs:
+        total=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.run_id==run.id)) or 0
+        passed=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.run_id==run.id,TestResult.status=="passed")) or 0
+        failed=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.run_id==run.id,TestResult.status=="failed")) or 0
+        issues=[]
+        if run.total!=total:issues.append("total_count_mismatch")
+        if run.passed!=passed:issues.append("passed_count_mismatch")
+        if run.failed!=failed:issues.append("failed_count_mismatch")
+        if run.total!=run.passed+run.failed:issues.append("summary_total_mismatch")
+        output.append({"run_id":run.id,"stored_total":run.total,"actual_total":total,"stored_passed":run.passed,"actual_passed":passed,"stored_failed":run.failed,"actual_failed":failed,"integrity_ok":not issues,"issues":issues})
+    return output
+
+
+@router.get("/case-execution-frequency")
+def case_execution_frequency(suite_id:int|None=Query(default=None,ge=1),limit:int=Query(default=100,ge=1,le=500),db:Session=Depends(get_db)):
+    q=select(TestCase).order_by(TestCase.suite_id,TestCase.name)
+    if suite_id is not None:q=q.where(TestCase.suite_id==suite_id)
+    output=[]
+    for case in db.scalars(q.limit(limit)).all():
+        count=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.case_id==case.id)) or 0
+        latest=db.scalar(select(func.max(TestRun.started_at)).join(TestResult,TestResult.run_id==TestRun.id).where(TestResult.case_id==case.id))
+        output.append({"case_id":case.id,"suite_id":case.suite_id,"case_name":case.name,"target_path":case.target_path,"execution_count":count,"last_executed_at":latest,"never_executed":count==0})
+    return sorted(output,key=lambda x:(x["execution_count"],x["case_name"]))
