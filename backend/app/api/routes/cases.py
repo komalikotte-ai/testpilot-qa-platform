@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+import csv
+from io import StringIO
 from fastapi.responses import StreamingResponse
 import csv
 from io import StringIO
@@ -141,3 +143,43 @@ def export_cases_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="testpilot-test-cases.csv"'},
     )
+
+
+@router.post("/import-csv", response_model=list[CaseOut], status_code=status.HTTP_201_CREATED)
+def import_cases_csv(
+    content: str = Body(..., media_type="text/csv", min_length=1, max_length=200000),
+    suite_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+):
+    reader = csv.DictReader(StringIO(content))
+    required = {"name", "target_path", "expected_status"}
+    if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
+        raise HTTPException(422, "CSV must include name, target_path, and expected_status columns")
+    rows = list(reader)
+    if not rows or len(rows) > 100:
+        raise HTTPException(422, "CSV must contain between 1 and 100 test cases")
+    validated = []
+    for row_number, row in enumerate(rows, start=2):
+        try:
+            row_suite_id = int(row.get("suite_id") or suite_id or 0)
+            case = CaseCreate(
+                suite_id=row_suite_id,
+                name=(row.get("name") or "").strip(),
+                description=(row.get("description") or "").strip(),
+                target_path=(row.get("target_path") or "").strip(),
+                expected_status=int(row.get("expected_status") or 200),
+            )
+        except Exception as exc:
+            raise HTTPException(422, f"Invalid CSV row {row_number}: {str(exc)}") from exc
+        validated.append(case)
+    suite_ids = {item.suite_id for item in validated}
+    existing_ids = set(db.scalars(select(TestSuite.id).where(TestSuite.id.in_(suite_ids))).all())
+    missing_ids = sorted(suite_ids - existing_ids)
+    if missing_ids:
+        raise HTTPException(404, f"Test suite(s) not found: {', '.join(map(str, missing_ids))}")
+    created = [TestCase(**item.model_dump()) for item in validated]
+    db.add_all(created)
+    db.commit()
+    for case in created:
+        db.refresh(case)
+    return created
