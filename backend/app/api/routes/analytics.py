@@ -494,3 +494,54 @@ def case_failure_streaks(
         reverse=True,
     )
     return results[:limit]
+
+
+@router.get("/trend-comparison")
+def compare_execution_periods(
+    current_days: int = Query(default=7, ge=1, le=90),
+    db: Session = Depends(get_db),
+):
+    """Compare the latest N calendar days with the immediately preceding N days."""
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    current_start = today - timedelta(days=current_days - 1)
+    previous_start = current_start - timedelta(days=current_days)
+    current_start_dt = datetime.combine(current_start, datetime.min.time(), tzinfo=timezone.utc)
+    previous_start_dt = datetime.combine(previous_start, datetime.min.time(), tzinfo=timezone.utc)
+    current_end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+
+    def aggregate(start, end):
+        runs = db.scalars(
+            select(TestRun).where(TestRun.started_at >= start, TestRun.started_at < end)
+        ).all()
+        passed = sum(run.passed for run in runs)
+        failed = sum(run.failed for run in runs)
+        checks = passed + failed
+        return {
+            "run_count": len(runs),
+            "passed_checks": passed,
+            "failed_checks": failed,
+            "pass_rate": round(passed / checks * 100, 2) if checks else 0,
+        }
+
+    current = aggregate(current_start_dt, current_end_dt)
+    previous = aggregate(previous_start_dt, current_start_dt)
+    return {
+        "current_period": {
+            "start_date": current_start.isoformat(),
+            "end_date": today.isoformat(),
+            **current,
+        },
+        "previous_period": {
+            "start_date": previous_start.isoformat(),
+            "end_date": (current_start - timedelta(days=1)).isoformat(),
+            **previous,
+        },
+        "changes": {
+            "run_count": current["run_count"] - previous["run_count"],
+            "passed_checks": current["passed_checks"] - previous["passed_checks"],
+            "failed_checks": current["failed_checks"] - previous["failed_checks"],
+            "pass_rate_percentage_points": round(current["pass_rate"] - previous["pass_rate"], 2),
+        },
+    }
