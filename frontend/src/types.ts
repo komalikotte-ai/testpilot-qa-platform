@@ -108,3 +108,5 @@ export interface SuiteStabilityMetric { suite_id:number; suite_name:string; runs
 
 
 export interface CoverageGap { case_id:number; suite_id:number; suite_name:string; case_name:string; target_path:string; }
+
+export interface RegressionMetric { case_id:number; case_name:string; previous_run_at:string; latest_run_at:string; latest_error:string; }
