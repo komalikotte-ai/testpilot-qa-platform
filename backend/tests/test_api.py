@@ -425,3 +425,20 @@ def test_delete_run_removes_run_and_saved_results(client):
 
 def test_delete_run_returns_not_found_for_unknown_id(client):
     assert client.delete("/api/v1/runs/999").status_code == 404
+
+
+def test_run_history_can_filter_by_target_url(client):
+    suite = client.post("/api/v1/suites", json={"name": "Target filter suite"}).json()
+    for target in ("https://staging.example.com", "https://preview.example.org"):
+        response = client.post(
+            f"/api/v1/suites/{suite['id']}/runs", json={"target_url": target}
+        )
+        assert response.status_code == 201
+    response = client.get("/api/v1/runs?target_contains=staging")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["target_url"] == "https://staging.example.com"
+
+
+def test_run_target_filter_rejects_empty_query(client):
+    assert client.get("/api/v1/runs?target_contains=").status_code == 422

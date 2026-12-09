@@ -41,6 +41,7 @@ def list_runs(
     offset: int = Query(default=0, ge=0, description="Number of runs to skip."),
     suite_id: int | None = Query(default=None, ge=1),
     run_status: str | None = Query(default=None, pattern="^(running|completed|completed_with_failures)$"),
+    target_contains: str | None = Query(default=None, min_length=1, max_length=255),
     db: Session = Depends(get_db),
 ):
     query = select(TestRun).options(selectinload(TestRun.results))
@@ -48,6 +49,8 @@ def list_runs(
         query = query.where(TestRun.suite_id == suite_id)
     if run_status is not None:
         query = query.where(TestRun.status == run_status)
+    if target_contains:
+        query = query.where(TestRun.target_url.ilike(f"%{target_contains.strip()}%"))
     query = query.order_by(TestRun.id.desc()).limit(limit).offset(offset)
     return db.scalars(query).all()
 

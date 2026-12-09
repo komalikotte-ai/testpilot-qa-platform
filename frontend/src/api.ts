@@ -39,7 +39,7 @@ export const api = {
     request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),
   bulkDeleteCases: (ids: number[]) =>
     request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
-  runs: () => request<TestRun[]>("/api/v1/runs"),
+  runs: (targetContains?: string) => request<TestRun[]>(`/api/v1/runs${targetContains ? `?target_contains=${encodeURIComponent(targetContains)}` : ""}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
   deleteRun: (runId: number) => request<void>(`/api/v1/runs/${runId}`, { method: "DELETE" }),
   execute: (suiteId: number, target_url: string) =>
