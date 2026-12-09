@@ -20,7 +20,7 @@ export const api = {
   dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
   suiteAnalytics: () => request<SuiteAnalytics[]>("/api/v1/analytics/suites"),
   runTrend: (days = 14) => request<RunTrendPoint[]>(`/api/v1/analytics/trend?days=${days}`),
-  suites: () => request<Suite[]>("/api/v1/suites"),
+  suites: (search = "") => request<Suite[]>(`/api/v1/suites${search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ""}`),
   createSuite: (data: { name: string; description: string }) =>
     request<Suite>("/api/v1/suites", { method: "POST", body: JSON.stringify(data) }),
   updateSuite: (id: number, data: { name?: string; description?: string }) =>

@@ -21,9 +21,15 @@ def serialize_suite(db: Session, suite: TestSuite):
 def list_suites(
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of suites to return."),
     offset: int = Query(default=0, ge=0, description="Number of suites to skip."),
+    search: str | None = Query(default=None, min_length=1, max_length=120),
     db: Session = Depends(get_db),
 ):
-    query = select(TestSuite).order_by(TestSuite.id.desc()).limit(limit).offset(offset)
+    query = select(TestSuite)
+    if search and search.strip():
+        from sqlalchemy import func
+        term = search.strip().lower()
+        query = query.where(func.lower(TestSuite.name).contains(term) | func.lower(TestSuite.description).contains(term))
+    query = query.order_by(TestSuite.id.desc()).limit(limit).offset(offset)
     return [serialize_suite(db, suite) for suite in db.scalars(query).all()]
 
 
