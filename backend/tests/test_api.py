@@ -369,3 +369,37 @@ def test_bulk_create_cases_rejects_empty_or_oversized_payload(client):
         {"suite_id": 1, "name": f"Case {index}", "target_path": "/", "expected_status": 200}
         for index in range(101)
     ]}).status_code == 422
+
+
+
+def test_bulk_delete_cases_removes_selected_records(client):
+    suite = client.post("/api/v1/suites", json={"name": "Bulk delete suite"}).json()
+    ids = []
+    for name in ("Delete one", "Keep this", "Delete two"):
+        case = client.post("/api/v1/cases", json={
+            "suite_id": suite["id"], "name": name, "target_path": "/", "expected_status": 200,
+        }).json()
+        ids.append(case["id"])
+
+    response = client.post("/api/v1/cases/bulk-delete", json={"ids": [ids[0], ids[2]]})
+
+    assert response.status_code == 200
+    assert response.json()["deleted_count"] == 2
+    remaining = client.get(f"/api/v1/cases?suite_id={suite['id']}").json()
+    assert [case["name"] for case in remaining] == ["Keep this"]
+
+
+def test_bulk_delete_cases_is_atomic_for_missing_ids(client):
+    suite = client.post("/api/v1/suites", json={"name": "Atomic delete suite"}).json()
+    case = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Keep me", "target_path": "/", "expected_status": 200,
+    }).json()
+    response = client.post("/api/v1/cases/bulk-delete", json={"ids": [case["id"], 999]})
+    assert response.status_code == 404
+    assert len(client.get(f"/api/v1/cases?suite_id={suite['id']}").json()) == 1
+
+
+def test_bulk_delete_cases_rejects_empty_duplicate_and_oversized_ids(client):
+    assert client.post("/api/v1/cases/bulk-delete", json={"ids": []}).status_code == 422
+    assert client.post("/api/v1/cases/bulk-delete", json={"ids": [1, 1]}).status_code == 422
+    assert client.post("/api/v1/cases/bulk-delete", json={"ids": list(range(1, 102))}).status_code == 422

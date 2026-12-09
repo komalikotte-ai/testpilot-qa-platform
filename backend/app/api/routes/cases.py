@@ -3,7 +3,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.entities import TestCase, TestSuite
-from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate
+from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete
 
 router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
 
@@ -81,3 +81,17 @@ def bulk_create_cases(payload: CaseBulkCreate, db: Session = Depends(get_db)):
     for case in created:
         db.refresh(case)
     return created
+
+
+
+@router.post("/bulk-delete")
+def bulk_delete_cases(payload: CaseBulkDelete, db: Session = Depends(get_db)):
+    records = db.scalars(select(TestCase).where(TestCase.id.in_(payload.ids))).all()
+    found_ids = {case.id for case in records}
+    missing_ids = sorted(set(payload.ids) - found_ids)
+    if missing_ids:
+        raise HTTPException(404, f"Test case(s) not found: {', '.join(map(str, missing_ids))}")
+    for case in records:
+        db.delete(case)
+    db.commit()
+    return {"deleted_count": len(records)}
