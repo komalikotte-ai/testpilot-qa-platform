@@ -808,3 +808,25 @@ def test_failure_hotspots_ranks_cases_by_failure_count(client):
 
 def test_failure_hotspots_respects_limit(client):
     assert client.get("/api/v1/analytics/failure-hotspots?limit=0").status_code == 422
+
+
+def test_flaky_cases_detects_mixed_pass_and_failure_history(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Flaky suite"}).json()
+    with SessionLocal() as db:
+        run_one = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0)
+        run_two = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add_all([run_one, run_two]); db.flush()
+        db.add_all([
+            TestResult(run_id=run_one.id, case_id=301, case_name="Intermittent login", status="passed", expected_status=200, actual_status=200, duration_ms=50, error_message=""),
+            TestResult(run_id=run_two.id, case_id=301, case_name="Intermittent login", status="failed", expected_status=200, actual_status=500, duration_ms=50, error_message="500"),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/flaky-cases")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["flaky_rate"] == 50.0
+
+
+def test_flaky_cases_omits_cases_with_consistent_outcomes(client):
+    assert client.get("/api/v1/analytics/flaky-cases?limit=0").status_code == 422

@@ -106,3 +106,32 @@ def failure_hotspots(limit: int = Query(default=10, ge=1, le=50), db: Session = 
         "failure_count": row.failure_count, "affected_runs": row.affected_runs,
         "last_failed_at": row.last_failed_at,
     } for row in rows]
+
+
+@router.get("/flaky-cases")
+def flaky_cases(limit: int = Query(default=20, ge=1, le=100), db: Session = Depends(get_db)):
+    recent_runs = select(TestRun.id).order_by(TestRun.started_at.desc()).limit(500).subquery()
+    results = db.execute(
+        select(TestResult.case_id, TestResult.case_name, TestResult.status, TestRun.started_at)
+        .join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestRun.id.in_(select(recent_runs.c.id)))
+        .order_by(TestRun.started_at.desc())
+    ).all()
+    grouped = {}
+    for case_id, case_name, status, started_at in results:
+        item = grouped.setdefault(case_id, {
+            "case_id": case_id, "case_name": case_name,
+            "passed": 0, "failed": 0, "latest_run_at": started_at,
+        })
+        if status == "passed":
+            item["passed"] += 1
+        elif status == "failed":
+            item["failed"] += 1
+    flaky = []
+    for item in grouped.values():
+        total = item["passed"] + item["failed"]
+        if item["passed"] and item["failed"]:
+            item["runs_observed"] = total
+            item["flaky_rate"] = round(min(item["passed"], item["failed"]) / total * 100, 2)
+            flaky.append(item)
+    return sorted(flaky, key=lambda item: (item["flaky_rate"], item["failed"]), reverse=True)[:limit]
