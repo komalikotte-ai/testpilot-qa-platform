@@ -59,7 +59,12 @@ def update_suite(suite_id: int, payload: SuiteUpdate, db: Session = Depends(get_
     suite = db.get(TestSuite, suite_id)
     if not suite:
         raise HTTPException(404, "Test suite not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    if "labels" in updates:
+        suite.label_records.clear()
+        db.flush()
+        suite.labels = updates.pop("labels")
+    for key, value in updates.items():
         setattr(suite, key, value)
     db.commit()
     db.refresh(suite)
