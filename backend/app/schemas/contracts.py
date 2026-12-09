@@ -44,6 +44,18 @@ class SuiteOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class CaseOwnerUpdate(BaseModel):
+    owner: str = Field(min_length=1, max_length=80)
+
+    @field_validator("owner")
+    @classmethod
+    def normalize_owner(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Owner cannot be blank.")
+        return value
+
+
 class CaseCreate(BaseModel):
     suite_id: int
     name: str = Field(min_length=2, max_length=160)
