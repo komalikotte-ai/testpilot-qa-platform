@@ -464,3 +464,28 @@ def test_duplicate_case_copies_definition_into_same_suite(client):
 
 def test_duplicate_case_returns_not_found_for_unknown_case(client):
     assert client.post("/api/v1/cases/999/duplicate").status_code == 404
+
+
+def test_export_cases_csv_includes_header_and_case_fields(client):
+    suite = client.post("/api/v1/suites", json={"name": "Case export suite"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Landing page", "description": "Public entry",
+        "target_path": "/", "expected_status": 200,
+    })
+    response = client.get(f"/api/v1/cases/export/csv?suite_id={suite['id']}")
+    assert response.status_code == 200
+    assert "text/csv" in response.headers["content-type"]
+    assert "case_id,suite_id,name,description,target_path,expected_status,created_at" in response.text
+    assert "Landing page" in response.text
+    assert "Public entry" in response.text
+
+
+def test_export_cases_csv_can_export_all_suites(client):
+    suite = client.post("/api/v1/suites", json={"name": "All cases export"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Global export case",
+        "target_path": "/", "expected_status": 200,
+    })
+    response = client.get("/api/v1/cases/export/csv")
+    assert response.status_code == 200
+    assert "Global export case" in response.text

@@ -1,4 +1,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+import csv
+from io import StringIO
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
@@ -113,3 +116,28 @@ def duplicate_case(case_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(duplicate)
     return duplicate
+
+
+@router.get("/export/csv")
+def export_cases_csv(
+    suite_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+):
+    query = select(TestCase).order_by(TestCase.suite_id, TestCase.id)
+    if suite_id is not None:
+        query = query.where(TestCase.suite_id == suite_id)
+    records = db.scalars(query).all()
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["case_id", "suite_id", "name", "description", "target_path", "expected_status", "created_at"])
+    for case in records:
+        writer.writerow([
+            case.id, case.suite_id, case.name, case.description,
+            case.target_path, case.expected_status, case.created_at.isoformat(),
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="testpilot-test-cases.csv"'},
+    )
