@@ -351,3 +351,15 @@ def run_integrity(limit:int=Query(default=100,ge=1,le=500),db:Session=Depends(ge
         if run.total!=run.passed+run.failed:issues.append("summary_total_mismatch")
         output.append({"run_id":run.id,"stored_total":run.total,"actual_total":total,"stored_passed":run.passed,"actual_passed":passed,"stored_failed":run.failed,"actual_failed":failed,"integrity_ok":not issues,"issues":issues})
     return output
+
+
+@router.get("/case-execution-frequency")
+def case_execution_frequency(suite_id:int|None=Query(default=None,ge=1),limit:int=Query(default=100,ge=1,le=500),db:Session=Depends(get_db)):
+    q=select(TestCase).order_by(TestCase.suite_id,TestCase.name)
+    if suite_id is not None:q=q.where(TestCase.suite_id==suite_id)
+    output=[]
+    for case in db.scalars(q.limit(limit)).all():
+        count=db.scalar(select(func.count()).select_from(TestResult).where(TestResult.case_id==case.id)) or 0
+        latest=db.scalar(select(func.max(TestRun.started_at)).join(TestResult,TestResult.run_id==TestRun.id).where(TestResult.case_id==case.id))
+        output.append({"case_id":case.id,"suite_id":case.suite_id,"case_name":case.name,"target_path":case.target_path,"execution_count":count,"last_executed_at":latest,"never_executed":count==0})
+    return sorted(output,key=lambda x:(x["execution_count"],x["case_name"]))
