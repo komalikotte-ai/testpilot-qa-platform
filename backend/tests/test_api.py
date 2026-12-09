@@ -153,3 +153,37 @@ def test_case_filter_by_expected_status_combines_with_search_and_pagination(clie
 
 def test_case_search_rejects_invalid_expected_status(client):
     assert client.get("/api/v1/cases?expected_status=99").status_code == 422
+
+
+
+def test_update_case_changes_all_editable_fields(client):
+    suite = client.post("/api/v1/suites", json={"name": "Editable cases"}).json()
+    case = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"],
+        "name": "Original case",
+        "description": "Original description",
+        "target_path": "/old",
+        "expected_status": 200,
+    }).json()
+
+    response = client.patch(f"/api/v1/cases/{case['id']}", json={
+        "name": "Updated case",
+        "description": "Updated description",
+        "target_path": "/new",
+        "expected_status": 201,
+    })
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated case"
+    assert response.json()["description"] == "Updated description"
+    assert response.json()["target_path"] == "/new"
+    assert response.json()["expected_status"] == 201
+
+
+def test_update_case_rejects_invalid_status_and_missing_case(client):
+    suite = client.post("/api/v1/suites", json={"name": "Validation suite"}).json()
+    case = client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Valid case", "target_path": "/", "expected_status": 200,
+    }).json()
+    assert client.patch(f"/api/v1/cases/{case['id']}", json={"expected_status": 99}).status_code == 422
+    assert client.patch("/api/v1/cases/999", json={"name": "Unknown"}).status_code == 404

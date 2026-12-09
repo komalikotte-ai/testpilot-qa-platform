@@ -26,6 +26,8 @@ export const api = {
     request<TestCase[]>(`/api/v1/cases${suiteId ? `?suite_id=${suiteId}` : ""}`),
   createCase: (data: { suite_id: number; name: string; description: string; target_path: string; expected_status: number }) =>
     request<TestCase>("/api/v1/cases", { method: "POST", body: JSON.stringify(data) }),
+  updateCase: (id: number, data: Partial<Pick<TestCase, "name" | "description" | "target_path" | "expected_status">>) =>
+    request<TestCase>(`/api/v1/cases/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCase: (id: number) =>
     request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),
   runs: () => request<TestRun[]>("/api/v1/runs"),
