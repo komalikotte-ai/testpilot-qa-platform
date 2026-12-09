@@ -1,4 +1,4 @@
-import type { CaseExecutionFrequency, RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap, FlakyConfidence, DetailedRunComparison } from "./types";
+import type { CaseExecutionFrequency, RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap, FlakyConfidence, DetailedRunComparison, RetryExecution, RetryAttempt } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
