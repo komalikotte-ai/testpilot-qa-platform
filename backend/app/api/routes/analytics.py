@@ -307,3 +307,9 @@ def suite_comparison(first_suite_id:int=Query(ge=1),second_suite_id:int=Query(ge
         cases=db.scalar(select(func.count()).select_from(TestCase).where(TestCase.suite_id==sid)) or 0
         output.append({"suite_id":sid,"suite_name":suite.name,"case_count":cases,"run_count":len(runs),"passed_checks":passed,"failed_checks":failed,"pass_rate":round(passed/checks*100,2) if checks else 0})
     return {"first":output[0],"second":output[1],"pass_rate_difference":round(output[0]["pass_rate"]-output[1]["pass_rate"],2)}
+
+
+@router.get("/slow-executions")
+def slow_executions(threshold_ms:int=Query(default=3000,ge=1,le=120000),limit:int=Query(default=50,ge=1,le=200),db:Session=Depends(get_db)):
+    rows=db.execute(select(TestResult,TestRun.suite_id,TestRun.id,TestRun.started_at).join(TestRun,TestResult.run_id==TestRun.id).where(TestResult.duration_ms>=threshold_ms).order_by(TestResult.duration_ms.desc()).limit(limit)).all()
+    return [{"run_id":rid,"suite_id":sid,"case_id":r.case_id,"case_name":r.case_name,"duration_ms":r.duration_ms,"status":r.status,"started_at":at,"threshold_ms":threshold_ms} for r,sid,rid,at in rows]
