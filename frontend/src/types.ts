@@ -102,3 +102,6 @@ export interface TargetHostMetric { host:string; runs:number; passed_checks:numb
 
 
 export interface FailureCategoryMetric { category:string; failure_count:number; affected_cases:number; latest_failure_at:string; }
+
+
+export interface SuiteStabilityMetric { suite_id:number; suite_name:string; runs_observed:number; stable_runs:number; unstable_runs:number; stability_rate:number; }
