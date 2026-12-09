@@ -7,7 +7,7 @@ from sqlalchemy import select, case as sql_case
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
 from app.models.entities import TestSuite, TestCase, TestRun, TestResult, TestAttempt, TestCasePriority, TestRunNote
-from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete
+from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete, RunNoteCreate
 from app.services.execution import execute_case
 
 router = APIRouter(prefix="/api/v1", tags=["Test Runs"])
