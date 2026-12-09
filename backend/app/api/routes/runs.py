@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
 from app.models.entities import TestSuite, TestCase, TestRun, TestResult
-from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate
+from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete
 from app.services.execution import execute_case
 
 router = APIRouter(prefix="/api/v1", tags=["Test Runs"])
@@ -252,6 +252,19 @@ def export_run_history_csv(db: Session = Depends(get_db)):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="testpilot-run-history.csv"'},
     )
+
+
+@router.post("/runs/bulk-delete")
+def bulk_delete_runs(payload: RunBulkDelete, db: Session = Depends(get_db)):
+    records = db.scalars(select(TestRun).where(TestRun.id.in_(payload.ids))).all()
+    found_ids = {run.id for run in records}
+    missing_ids = sorted(set(payload.ids) - found_ids)
+    if missing_ids:
+        raise HTTPException(404, f"Run(s) not found: {', '.join(map(str, missing_ids))}")
+    for run in records:
+        db.delete(run)
+    db.commit()
+    return {"deleted_count": len(records)}
 
 
 @router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
