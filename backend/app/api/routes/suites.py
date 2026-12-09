@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.db.session import get_db
@@ -155,3 +156,24 @@ def suite_readiness(suite_id: int, db: Session = Depends(get_db)):
         {"key": "descriptions", "passed": has_descriptions, "message": "Every test case has a description." if has_descriptions else "Some test cases are missing descriptions."},
     ]
     return {"suite_id": suite.id, "suite_name": suite.name, "ready": all(item["passed"] for item in checks), "case_count": len(cases), "checks": checks}
+
+
+@router.get("/{suite_id}/export/playwright", response_class=PlainTextResponse)
+def export_suite_playwright(suite_id: int, db: Session = Depends(get_db)):
+    suite = db.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(404, "Test suite not found")
+    import json
+    cases = db.scalars(select(TestCase).where(TestCase.suite_id == suite_id).order_by(TestCase.id)).all()
+    lines = ["import { test, expect } from '@playwright/test';", "",
+        f"const suiteName = {json.dumps(suite.name, ensure_ascii=True)};",
+        "const baseUrl = process.env.TESTPILOT_BASE_URL || 'https://example.com';", "",
+        "test.describe(suiteName, () => {"]
+    for case in cases:
+        lines.extend([f"  test({json.dumps(case.name, ensure_ascii=True)}, async ({{ page }}) => {{",
+            f"    const target = new URL({json.dumps(case.target_path, ensure_ascii=True)}, baseUrl);",
+            "    const response = await page.goto(target.toString());",
+            f"    expect(response?.status()).toBe({case.expected_status});", "  });", ""])
+    lines.append("});")
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="testpilot-suite-{suite_id}.spec.ts"'})
