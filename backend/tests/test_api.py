@@ -489,3 +489,31 @@ def test_export_cases_csv_can_export_all_suites(client):
     response = client.get("/api/v1/cases/export/csv")
     assert response.status_code == 200
     assert "Global export case" in response.text
+
+
+def test_suite_analytics_reports_counts_and_pass_rate(client, monkeypatch):
+    from app.api.routes import runs as runs_route
+    from app.models.entities import TestRun
+    from app.db.session import SessionLocal
+
+    suite = client.post("/api/v1/suites", json={"name": "Analytics suite"}).json()
+    client.post("/api/v1/cases", json={
+        "suite_id": suite["id"], "name": "Case one", "target_path": "/", "expected_status": 200,
+    })
+    with SessionLocal() as db:
+        db.add(TestRun(suite_id=suite["id"], target_url="https://example.com",
+                       status="completed_with_failures", total=2, passed=1, failed=1))
+        db.commit()
+
+    response = client.get("/api/v1/analytics/suites")
+    assert response.status_code == 200
+    row = next(item for item in response.json() if item["suite_id"] == suite["id"])
+    assert row["total_cases"] == 1
+    assert row["total_runs"] == 1
+    assert row["passed_checks"] == 1
+    assert row["failed_checks"] == 1
+    assert row["pass_rate"] == 50.0
+
+
+def test_suite_analytics_returns_empty_list_without_suites(client):
+    assert client.get("/api/v1/analytics/suites").json() == []
