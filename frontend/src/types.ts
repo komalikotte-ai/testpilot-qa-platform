@@ -119,3 +119,5 @@ export interface StatusMismatch { run_id:number; suite_id:number; case_id:number
 
 export interface SuiteComparisonSummary { suite_id:number; suite_name:string; case_count:number; run_count:number; passed_checks:number; failed_checks:number; pass_rate:number; }
 export interface SuiteComparison { first:SuiteComparisonSummary; second:SuiteComparisonSummary; pass_rate_difference:number; }
+
+export interface SlowExecution { run_id:number; suite_id:number; case_id:number; case_name:string; duration_ms:number; status:string; started_at:string; threshold_ms:number; }

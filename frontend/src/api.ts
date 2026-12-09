@@ -1,4 +1,4 @@
-import type { SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
+import type { SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -74,4 +74,5 @@ export const api = {
   executionCalendar: (days = 30) => request<ExecutionCalendarDay[]>(`/api/v1/analytics/execution-calendar?days=${days}`),
   statusMismatches: (limit = 100, suiteId?: number) => request<StatusMismatch[]>(`/api/v1/analytics/status-mismatches?${new URLSearchParams({limit:String(limit),...(suiteId?{suite_id:String(suiteId)}:{})})}`),
   compareSuites: (first: number, second: number) => request<SuiteComparison>(`/api/v1/analytics/suite-comparison?first_suite_id=${first}&second_suite_id=${second}`),
+  slowExecutions: (thresholdMs = 3000, limit = 50) => request<SlowExecution[]>(`/api/v1/analytics/slow-executions?threshold_ms=${thresholdMs}&limit=${limit}`),
 };

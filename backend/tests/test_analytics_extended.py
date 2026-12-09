@@ -36,3 +36,10 @@ def test_suite_comparison_validates_and_returns_both_suites(client):
     response=client.get(f"/api/v1/analytics/suite-comparison?first_suite_id={first['id']}&second_suite_id={second['id']}")
     assert response.status_code==200 and response.json()["first"]["suite_id"]==first["id"]
     assert client.get(f"/api/v1/analytics/suite-comparison?first_suite_id={first['id']}&second_suite_id={first['id']}").status_code==422
+
+
+def test_slow_execution_diagnostics_apply_threshold(client):
+    db=SessionLocal(); s=TestSuite(name="Slow diagnostics"); db.add(s); db.flush(); run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=1,passed=1,failed=0); db.add(run); db.flush()
+    db.add(TestResult(run_id=run.id,case_id=1,case_name="Slow check",status="passed",expected_status=200,actual_status=200,duration_ms=5000)); db.commit(); db.close()
+    assert len(client.get("/api/v1/analytics/slow-executions?threshold_ms=4000").json())==1
+    assert client.get("/api/v1/analytics/slow-executions?threshold_ms=6000").json()==[]
