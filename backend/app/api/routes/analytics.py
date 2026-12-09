@@ -259,3 +259,16 @@ def regressions(limit: int = Query(default=50, ge=1, le=200), db: Session = Depe
         if len(h)==2 and h[0][0].status=="failed" and h[1][0].status=="passed":
             output.append({"case_id":case_id,"case_name":h[0][0].case_name,"previous_run_at":h[1][1],"latest_run_at":h[0][1],"latest_error":h[0][0].error_message})
     return sorted(output,key=lambda x:x["latest_run_at"],reverse=True)[:limit]
+
+
+@router.get("/case-duration-trends")
+def case_duration_trends(limit:int=Query(default=20,ge=1,le=100),samples:int=Query(default=10,ge=2,le=50),db:Session=Depends(get_db)):
+    rows=db.execute(select(TestResult,TestRun.started_at).join(TestRun,TestResult.run_id==TestRun.id).order_by(TestRun.started_at.desc())).all(); grouped={}
+    for r,at in rows:
+        item=grouped.setdefault(r.case_id,{"case_id":r.case_id,"case_name":r.case_name,"durations":[]})
+        if len(item["durations"])<samples:item["durations"].append(r.duration_ms)
+    out=[]
+    for item in grouped.values():
+        d=item["durations"]
+        if len(d)>=2:out.append({"case_id":item["case_id"],"case_name":item["case_name"],"sample_count":len(d),"latest_duration_ms":d[0],"average_duration_ms":round(sum(d)/len(d),2),"minimum_duration_ms":min(d),"maximum_duration_ms":max(d),"duration_change_ms":d[0]-d[-1]})
+    return sorted(out,key=lambda x:x["average_duration_ms"],reverse=True)[:limit]
