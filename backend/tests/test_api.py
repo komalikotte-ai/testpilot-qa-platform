@@ -908,3 +908,23 @@ def test_bulk_delete_runs_is_atomic_when_any_id_is_missing(client):
 def test_bulk_delete_runs_rejects_duplicate_or_empty_ids(client):
     assert client.post("/api/v1/runs/bulk-delete", json={"ids": []}).status_code == 422
     assert client.post("/api/v1/runs/bulk-delete", json={"ids": [1, 1]}).status_code == 422
+
+
+def test_run_history_filters_by_inclusive_date_range(client):
+    from datetime import datetime, timezone
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    suite = client.post("/api/v1/suites", json={"name": "Date filter suite"}).json()
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=0, passed=0, failed=0, started_at=datetime(2026, 1, 1, tzinfo=timezone.utc)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=0, passed=0, failed=0, started_at=datetime(2026, 1, 3, tzinfo=timezone.utc)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=0, passed=0, failed=0, started_at=datetime(2026, 1, 5, tzinfo=timezone.utc)),
+        ]); db.commit()
+    response = client.get("/api/v1/runs?started_after=2026-01-02T00:00:00Z&started_before=2026-01-04T00:00:00Z")
+    assert response.status_code == 200 and len(response.json()) == 1
+    assert response.json()[0]["started_at"].startswith("2026-01-03")
+
+
+def test_run_history_rejects_reversed_date_range(client):
+    assert client.get("/api/v1/runs?started_after=2026-02-01T00:00:00Z&started_before=2026-01-01T00:00:00Z").status_code == 422

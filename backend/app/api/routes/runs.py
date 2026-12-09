@@ -1,3 +1,4 @@
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 import csv
@@ -88,6 +89,8 @@ def list_runs(
     suite_id: int | None = Query(default=None, ge=1),
     run_status: str | None = Query(default=None, pattern="^(running|completed|completed_with_failures)$"),
     target_contains: str | None = Query(default=None, min_length=1, max_length=255),
+    started_after: datetime | None = Query(default=None),
+    started_before: datetime | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     query = select(TestRun).options(selectinload(TestRun.results))
@@ -97,6 +100,12 @@ def list_runs(
         query = query.where(TestRun.status == run_status)
     if target_contains:
         query = query.where(TestRun.target_url.ilike(f"%{target_contains.strip()}%"))
+    if started_after and started_before and started_after > started_before:
+        raise HTTPException(422, "started_after must be earlier than or equal to started_before")
+    if started_after:
+        query = query.where(TestRun.started_at >= started_after)
+    if started_before:
+        query = query.where(TestRun.started_at <= started_before)
     query = query.order_by(TestRun.id.desc()).limit(limit).offset(offset)
     return db.scalars(query).all()
 
