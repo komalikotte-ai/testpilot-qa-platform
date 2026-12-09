@@ -5,11 +5,31 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class SuiteCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     description: str = Field(default="", max_length=2000)
+    labels: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("labels")
+    @classmethod
+    def validate_labels(cls, values: list[str]) -> list[str]:
+        normalized = sorted({value.strip().lower() for value in values if value.strip()})
+        if any(len(value) > 40 for value in normalized):
+            raise ValueError("Each suite label must be 40 characters or fewer.")
+        return normalized
 
 
 class SuiteUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
+    labels: list[str] | None = Field(default=None, max_length=10)
+
+    @field_validator("labels")
+    @classmethod
+    def validate_update_labels(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        normalized = sorted({value.strip().lower() for value in values if value.strip()})
+        if any(len(value) > 40 for value in normalized):
+            raise ValueError("Each suite label must be 40 characters or fewer.")
+        return normalized
 
 
 class SuiteOut(BaseModel):
@@ -18,6 +38,7 @@ class SuiteOut(BaseModel):
     description: str
     created_at: datetime
     case_count: int = 0
+    labels: list[str] = Field(default_factory=list)
     model_config = ConfigDict(from_attributes=True)
 
 
