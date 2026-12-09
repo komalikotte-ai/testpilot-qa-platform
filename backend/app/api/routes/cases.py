@@ -201,3 +201,23 @@ def import_cases_csv(
     for case in created:
         db.refresh(case)
     return created
+
+
+@router.get("/{case_id}/history/export/csv")
+def export_case_history_csv(case_id: int, status_filter: str | None = Query(default=None, alias="status", pattern="^(passed|failed)$"), db: Session = Depends(get_db)):
+    case = db.get(TestCase, case_id)
+    if not case:
+        raise HTTPException(404, "Test case not found")
+    from app.models.entities import TestResult, TestRun
+    query = select(TestResult, TestRun).join(TestRun, TestResult.run_id == TestRun.id).where(TestResult.case_id == case_id)
+    if status_filter:
+        query = query.where(TestResult.status == status_filter)
+    rows = db.execute(query.order_by(TestRun.started_at.desc())).all()
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["case_id", "case_name", "run_id", "started_at", "target_url", "run_status", "case_status", "expected_status", "actual_status", "duration_ms", "error_message"])
+    for result, run in rows:
+        writer.writerow([case.id, case.name, run.id, run.started_at.isoformat(), run.target_url, run.status, result.status, result.expected_status, result.actual_status if result.actual_status is not None else "", result.duration_ms, result.error_message])
+    output.seek(0)
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="testpilot-case-{case_id}-history.csv"'})

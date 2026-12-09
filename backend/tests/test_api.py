@@ -947,3 +947,21 @@ def test_filtered_result_csv_export_applies_status_and_case_filters(client):
 
 def test_filtered_result_csv_export_rejects_unknown_status(client):
     assert client.get("/api/v1/runs/results/export/csv?status=skipped").status_code == 422
+
+
+def test_case_history_csv_export_supports_failed_filter(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Case CSV suite"}).json()
+    case = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Login history", "target_path": "/login", "expected_status": 200}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add(run); db.flush()
+        db.add(TestResult(run_id=run.id, case_id=case["id"], case_name=case["name"], status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="failed"))
+        db.commit()
+    response = client.get(f"/api/v1/cases/{case['id']}/history/export/csv?status=failed")
+    assert response.status_code == 200 and "Login history" in response.text and "failed" in response.text
+
+
+def test_case_history_csv_export_returns_not_found_for_unknown_case(client):
+    assert client.get("/api/v1/cases/999/history/export/csv").status_code == 404
