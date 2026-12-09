@@ -123,3 +123,5 @@ export interface SuiteComparison { first:SuiteComparisonSummary; second:SuiteCom
 export interface SlowExecution { run_id:number; suite_id:number; case_id:number; case_name:string; duration_ms:number; status:string; started_at:string; threshold_ms:number; }
 
 export interface RecentFailures { total:number; limit:number; offset:number; items:SearchResult[]; }
+
+export interface EndpointReliability { target_path:string; checks:number; passed:number; failed:number; pass_rate:number; }

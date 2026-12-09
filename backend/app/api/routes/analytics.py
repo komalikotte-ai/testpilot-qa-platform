@@ -323,3 +323,15 @@ def recent_failures(limit:int=Query(default=50,ge=1,le=200),offset:int=Query(def
     total=db.scalar(select(func.count()).select_from(q.subquery())) or 0
     rows=db.execute(q.order_by(TestRun.started_at.desc(),TestResult.id.desc()).limit(limit).offset(offset)).all()
     return {"total":total,"limit":limit,"offset":offset,"items":[{"run_id":run.id,"suite_id":run.suite_id,"target_url":run.target_url,"started_at":run.started_at,"case_id":r.case_id,"case_name":r.case_name,"expected_status":r.expected_status,"actual_status":r.actual_status,"duration_ms":r.duration_ms,"error_message":r.error_message} for r,run in rows]}
+
+
+@router.get("/endpoint-reliability")
+def endpoint_reliability(limit:int=Query(default=50,ge=1,le=200),db:Session=Depends(get_db)):
+    rows=db.execute(select(TestCase.target_path,TestResult.status).join(TestResult,TestResult.case_id==TestCase.id)).all(); grouped={}
+    for path,status_value in rows:
+        item=grouped.setdefault(path,{"target_path":path,"checks":0,"passed":0,"failed":0});item["checks"]+=1
+        if status_value=="passed":item["passed"]+=1
+        elif status_value=="failed":item["failed"]+=1
+    output=list(grouped.values())
+    for item in output:item["pass_rate"]=round(item["passed"]/item["checks"]*100,2) if item["checks"] else 0
+    return sorted(output,key=lambda x:(x["checks"],x["pass_rate"]),reverse=True)[:limit]
