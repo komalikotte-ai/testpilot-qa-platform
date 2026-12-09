@@ -414,14 +414,18 @@ def case_duration_percentiles(
 @router.get("/suite-latest-runs")
 def suite_latest_runs(db: Session = Depends(get_db)):
     """Return each suite with its latest run, including suites that have never run."""
-    latest_run_id = (
-        select(func.max(TestRun.id))
-        .where(TestRun.suite_id == TestSuite.id)
-        .scalar_subquery()
+    latest_run_ids = (
+        select(
+            TestRun.suite_id,
+            func.max(TestRun.id).label("run_id"),
+        )
+        .group_by(TestRun.suite_id)
+        .subquery()
     )
     rows = db.execute(
         select(TestSuite, TestRun)
-        .outerjoin(TestRun, TestRun.id == latest_run_id)
+        .outerjoin(latest_run_ids, latest_run_ids.c.suite_id == TestSuite.id)
+        .outerjoin(TestRun, TestRun.id == latest_run_ids.c.run_id)
         .order_by(TestSuite.name.asc())
     ).all()
 
