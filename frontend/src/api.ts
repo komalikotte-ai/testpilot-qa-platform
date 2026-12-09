@@ -1,4 +1,4 @@
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -41,6 +41,7 @@ export const api = {
     request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),
   bulkDeleteCases: (ids: number[]) =>
     request<{ deleted_count: number }>("/api/v1/cases/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) }),
+  compareRuns: (first: number, second: number) => request<RunComparison>(`/api/v1/runs/compare?first_run_id=${first}&second_run_id=${second}`),
   runs: (targetContains?: string) => request<TestRun[]>(`/api/v1/runs${targetContains ? `?target_contains=${encodeURIComponent(targetContains)}` : ""}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
   deleteRun: (runId: number) => request<void>(`/api/v1/runs/${runId}`, { method: "DELETE" }),

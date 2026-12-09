@@ -55,6 +55,37 @@ def list_runs(
     return db.scalars(query).all()
 
 
+@router.get("/runs/compare")
+def compare_runs(
+    first_run_id: int = Query(ge=1),
+    second_run_id: int = Query(ge=1),
+    db: Session = Depends(get_db),
+):
+    if first_run_id == second_run_id:
+        raise HTTPException(422, "Choose two different run IDs")
+    first = db.scalar(select(TestRun).where(TestRun.id == first_run_id).options(selectinload(TestRun.results)))
+    second = db.scalar(select(TestRun).where(TestRun.id == second_run_id).options(selectinload(TestRun.results)))
+    if not first or not second:
+        raise HTTPException(404, "One or both test runs were not found")
+    first_by_case = {result.case_id: result for result in first.results}
+    second_by_case = {result.case_id: result for result in second.results}
+    case_ids = sorted(set(first_by_case) | set(second_by_case))
+    comparisons = []
+    for case_id in case_ids:
+        left = first_by_case.get(case_id)
+        right = second_by_case.get(case_id)
+        comparisons.append({
+            "case_id": case_id,
+            "case_name": (right or left).case_name,
+            "first_status": left.status if left else "not_run",
+            "second_status": right.status if right else "not_run",
+            "first_duration_ms": left.duration_ms if left else None,
+            "second_duration_ms": right.duration_ms if right else None,
+            "status_changed": bool(left and right and left.status != right.status),
+        })
+    return {"first_run_id": first.id, "second_run_id": second.id, "cases": comparisons}
+
+
 @router.get("/runs/{run_id}", response_model=RunOut)
 def get_run(run_id: int, db: Session = Depends(get_db)):
     run = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
