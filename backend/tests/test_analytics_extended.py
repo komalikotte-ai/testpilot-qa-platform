@@ -57,3 +57,9 @@ def test_endpoint_reliability_aggregates_case_paths(client):
     run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=1,passed=1,failed=0); db.add(run); db.flush()
     db.add(TestResult(run_id=run.id,case_id=c.id,case_name=c.name,status="passed",expected_status=200,actual_status=200,duration_ms=2)); db.commit(); db.close()
     data=client.get("/api/v1/analytics/endpoint-reliability").json(); assert data[0]["target_path"]=="/health" and data[0]["pass_rate"]==100
+
+
+def test_run_integrity_flags_saved_result_count_mismatch(client):
+    db=SessionLocal(); s=TestSuite(name="Integrity"); db.add(s); db.flush(); run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=2,passed=2,failed=0); db.add(run); db.flush()
+    db.add(TestResult(run_id=run.id,case_id=1,case_name="Single",status="passed",expected_status=200,actual_status=200,duration_ms=1)); db.commit(); db.close()
+    data=client.get("/api/v1/analytics/run-integrity").json(); assert data[0]["integrity_ok"] is False and "total_count_mismatch" in data[0]["issues"]
