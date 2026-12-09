@@ -42,9 +42,9 @@ export const api = {
     request<Suite>(`/api/v1/suites/${id}/duplicate`, { method: "POST" }),
   deleteSuite: (id: number) =>
     request<void>(`/api/v1/suites/${id}`, { method: "DELETE" }),
-  cases: (suiteId?: number) =>
-    request<TestCase[]>(`/api/v1/cases${suiteId ? `?suite_id=${suiteId}` : ""}`),
-  createCase: (data: { suite_id: number; name: string; description: string; target_path: string; expected_status: number; priority?: "critical" | "high" | "normal" | "low" }) =>
+  cases: (suiteId?: number, tag?: string) =>
+    request<TestCase[]>(`/api/v1/cases?${new URLSearchParams({ ...(suiteId ? {suite_id:String(suiteId)} : {}), ...(tag ? {tag} : {}) }).toString()}`),
+  createCase: (data: { suite_id: number; name: string; description: string; target_path: string; expected_status: number; priority?: "critical" | "high" | "normal" | "low"; tags?: string[] }) =>
     request<TestCase>("/api/v1/cases", { method: "POST", body: JSON.stringify(data) }),
   importCasesCsv: (content: string, suiteId?: number) => request<TestCase[]>(`/api/v1/cases/import-csv${suiteId ? `?suite_id=${suiteId}` : ""}`, { method: "POST", headers: { "Content-Type": "text/csv" }, body: content }),
   bulkCreateCases: (cases: Array<{ suite_id: number; name: string; description?: string; target_path: string; expected_status: number }>) =>
@@ -52,7 +52,7 @@ export const api = {
   caseHistoryCsvUrl: (id: number) => `${API}/api/v1/cases/${id}/history/export/csv`,
   caseHistory: (id: number) => request<Array<{run_id:number;started_at:string;target_url:string;run_status:string;status:string;expected_status:number;actual_status:number|null;duration_ms:number;error_message:string}>>(`/api/v1/cases/${id}/history`),
   duplicateCase: (id: number) => request<TestCase>(`/api/v1/cases/${id}/duplicate`, { method: "POST" }),
-  updateCase: (id: number, data: Partial<Pick<TestCase, "name" | "description" | "target_path" | "expected_status" | "priority">>) =>
+  updateCase: (id: number, data: Partial<Pick<TestCase, "name" | "description" | "target_path" | "expected_status" | "priority" | "tags">>) =>
     request<TestCase>(`/api/v1/cases/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCase: (id: number) =>
     request<void>(`/api/v1/cases/${id}`, { method: "DELETE" }),

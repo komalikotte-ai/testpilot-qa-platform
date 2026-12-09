@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 
@@ -32,6 +32,7 @@ class TestCase(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     suite: Mapped["TestSuite"] = relationship(back_populates="cases")
     priority_record: Mapped["TestCasePriority | None"] = relationship(back_populates="case", uselist=False, cascade="all, delete-orphan")
+    tag_records: Mapped[list["TestCaseTag"]] = relationship(back_populates="case", cascade="all, delete-orphan", order_by="TestCaseTag.name")
 
     @property
     def priority(self) -> str:
@@ -44,6 +45,15 @@ class TestCase(Base):
         else:
             self.priority_record.priority = value
 
+    @property
+    def tags(self) -> list[str]:
+        return [record.name for record in self.tag_records]
+
+    @tags.setter
+    def tags(self, values: list[str]) -> None:
+        normalized = sorted({value.strip().lower() for value in values if value.strip()})
+        self.tag_records = [TestCaseTag(name=value) for value in normalized]
+
 
 class TestCasePriority(Base):
     __tablename__ = "test_case_priorities"
@@ -51,6 +61,16 @@ class TestCasePriority(Base):
     case_id: Mapped[int] = mapped_column(ForeignKey("test_cases.id", ondelete="CASCADE"), primary_key=True)
     priority: Mapped[str] = mapped_column(String(12), nullable=False, default="normal")
     case: Mapped["TestCase"] = relationship(back_populates="priority_record")
+
+
+class TestCaseTag(Base):
+    __tablename__ = "test_case_tags"
+    __table_args__ = (UniqueConstraint("case_id", "name", name="uq_test_case_tag_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("test_cases.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    case: Mapped["TestCase"] = relationship(back_populates="tag_records")
 
 
 class TestRun(Base):
