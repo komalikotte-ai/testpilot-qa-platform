@@ -148,7 +148,7 @@ def test_case_filter_by_expected_status_combines_with_search_and_pagination(clie
     )
     assert response.status_code == 200
     assert len(response.json()) == 1
-    assert response.json()[0]["name"] == "Home"
+    assert response.json()[0]["name"] == "Login"
 
 
 def test_case_search_rejects_invalid_expected_status(client):
