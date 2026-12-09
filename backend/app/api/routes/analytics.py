@@ -235,6 +235,59 @@ def suite_stability(runs_per_suite: int = Query(default=10, ge=1, le=50), db: Se
     return output
 
 
+@router.get("/case-execution-freshness")
+def case_execution_freshness(
+    stale_after_days: int = Query(default=30, ge=1, le=365),
+    suite_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+):
+    """Find never-executed cases and cases older than the freshness threshold."""
+    from datetime import datetime, timedelta, timezone
+
+    query = (
+        select(
+            TestCase.id,
+            TestCase.suite_id,
+            TestCase.name,
+            TestCase.target_path,
+            func.max(TestRun.started_at).label("last_executed_at"),
+            func.count(TestResult.id).label("execution_count"),
+        )
+        .outerjoin(TestResult, TestResult.case_id == TestCase.id)
+        .outerjoin(TestRun, TestRun.id == TestResult.run_id)
+        .group_by(TestCase.id, TestCase.suite_id, TestCase.name, TestCase.target_path)
+        .order_by(TestCase.suite_id.asc(), TestCase.name.asc())
+    )
+    if suite_id is not None:
+        query = query.where(TestCase.suite_id == suite_id)
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=stale_after_days)
+    stale_cases = []
+    for row in db.execute(query).all():
+        last_run = row.last_executed_at
+        if last_run is not None and last_run.tzinfo is None:
+            last_run = last_run.replace(tzinfo=timezone.utc)
+        never_executed = last_run is None
+        if not never_executed and last_run >= cutoff:
+            continue
+        stale_cases.append({
+            "case_id": row.id,
+            "suite_id": row.suite_id,
+            "case_name": row.name,
+            "target_path": row.target_path,
+            "execution_count": row.execution_count,
+            "last_executed_at": last_run,
+            "never_executed": never_executed,
+            "days_since_last_execution": None if never_executed else max(0, (now - last_run).days),
+        })
+    return {
+        "stale_after_days": stale_after_days,
+        "total_stale_cases": len(stale_cases),
+        "items": stale_cases,
+    }
+
+
 @router.get("/coverage-gaps")
 def test_coverage_gaps(suite_id: int | None = Query(default=None, ge=1), limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
     query = (select(TestCase.id, TestCase.suite_id, TestSuite.name, TestCase.name, TestCase.target_path)
