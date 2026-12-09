@@ -50,3 +50,10 @@ def test_recent_failures_support_pagination_and_case_filter(client):
     for name in ("Login failed","Checkout failed"):db.add(TestResult(run_id=run.id,case_id=1,case_name=name,status="failed",expected_status=200,actual_status=500,duration_ms=1))
     db.commit(); db.close(); data=client.get("/api/v1/analytics/recent-failures?limit=1&case_contains=Login").json()
     assert data["total"]==1 and data["items"][0]["case_name"]=="Login failed"
+
+
+def test_endpoint_reliability_aggregates_case_paths(client):
+    db=SessionLocal(); s=TestSuite(name="Endpoint reliability"); db.add(s); db.flush(); c=TestCase(suite_id=s.id,name="Health",target_path="/health"); db.add(c); db.flush()
+    run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed",total=1,passed=1,failed=0); db.add(run); db.flush()
+    db.add(TestResult(run_id=run.id,case_id=c.id,case_name=c.name,status="passed",expected_status=200,actual_status=200,duration_ms=2)); db.commit(); db.close()
+    data=client.get("/api/v1/analytics/endpoint-reliability").json(); assert data[0]["target_path"]=="/health" and data[0]["pass_rate"]==100
