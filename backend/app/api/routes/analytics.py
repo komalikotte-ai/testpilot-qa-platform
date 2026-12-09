@@ -409,3 +409,41 @@ def case_duration_percentiles(
         })
     summaries.sort(key=lambda item: (item["p95_duration_ms"], item["sample_count"]), reverse=True)
     return summaries[:limit]
+
+
+@router.get("/suite-latest-runs")
+def suite_latest_runs(db: Session = Depends(get_db)):
+    """Return each suite with its latest run, including suites that have never run."""
+    latest_run_ids = (
+        select(
+            TestRun.suite_id,
+            func.max(TestRun.id).label("run_id"),
+        )
+        .group_by(TestRun.suite_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(TestSuite, TestRun)
+        .outerjoin(latest_run_ids, latest_run_ids.c.suite_id == TestSuite.id)
+        .outerjoin(TestRun, TestRun.id == latest_run_ids.c.run_id)
+        .order_by(TestSuite.name.asc())
+    ).all()
+
+    response = []
+    for suite, run in rows:
+        response.append({
+            "suite_id": suite.id,
+            "suite_name": suite.name,
+            "latest_run": None if run is None else {
+                "run_id": run.id,
+                "status": run.status,
+                "started_at": run.started_at,
+                "target_url": run.target_url,
+                "total": run.total,
+                "passed": run.passed,
+                "failed": run.failed,
+                "pass_rate": round(run.passed / (run.passed + run.failed) * 100, 2)
+                if run.passed + run.failed else 0,
+            },
+        })
+    return response
