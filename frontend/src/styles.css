@@ -28,3 +28,5 @@
 .load-more-btn{display:block;margin:14px auto 0;min-width:150px;padding:9px 14px}
 
 .suite-search{width:100%;margin:0 0 12px;border:1px solid #e1e6ee;border-radius:7px;padding:9px 10px;font:11px 'DM Sans';color:#27364b}
+
+.case-history{flex-basis:100%;display:grid;gap:7px;padding:10px 12px;background:#f8f9fc;border-radius:7px}.case-history>div{display:grid;gap:3px;font-size:10px}.case-history strong{color:#45536a}.case-history span,.case-history small{color:#8a95a7}

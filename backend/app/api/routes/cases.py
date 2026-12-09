@@ -120,6 +120,24 @@ def duplicate_case(case_id: int, db: Session = Depends(get_db)):
     return duplicate
 
 
+@router.get("/{case_id}/history")
+def case_execution_history(case_id: int, db: Session = Depends(get_db)):
+    case = db.get(TestCase, case_id)
+    if not case:
+        raise HTTPException(404, "Test case not found")
+    from app.models.entities import TestResult, TestRun
+    rows = db.execute(
+        select(TestResult, TestRun).join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestResult.case_id == case_id).order_by(TestRun.started_at.desc()).limit(50)
+    ).all()
+    return [{
+        "run_id": run.id, "started_at": run.started_at, "target_url": run.target_url,
+        "run_status": run.status, "status": result.status,
+        "expected_status": result.expected_status, "actual_status": result.actual_status,
+        "duration_ms": result.duration_ms, "error_message": result.error_message,
+    } for result, run in rows]
+
+
 @router.get("/export/csv")
 def export_cases_csv(
     suite_id: int | None = Query(default=None, ge=1),

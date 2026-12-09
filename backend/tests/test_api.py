@@ -673,3 +673,26 @@ def test_suite_list_search_matches_name_and_description(client):
 
 def test_suite_search_rejects_empty_term(client):
     assert client.get("/api/v1/suites?search=").status_code == 422
+
+
+def test_case_execution_history_lists_saved_results_newest_first(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Case history suite"}).json()
+    case = client.post("/api/v1/cases", json={"suite_id": suite["id"], "name": "Homepage", "target_path": "/", "expected_status": 200}).json()
+    with SessionLocal() as db:
+        first = TestRun(suite_id=suite["id"], target_url="https://one.example", status="completed", total=1, passed=1, failed=0)
+        second = TestRun(suite_id=suite["id"], target_url="https://two.example", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add_all([first, second]); db.flush()
+        db.add_all([
+            TestResult(run_id=first.id, case_id=case["id"], case_name="Homepage", status="passed", expected_status=200, actual_status=200, duration_ms=80, error_message=""),
+            TestResult(run_id=second.id, case_id=case["id"], case_name="Homepage", status="failed", expected_status=200, actual_status=500, duration_ms=120, error_message="Unexpected status"),
+        ]); db.commit()
+    response = client.get(f"/api/v1/cases/{case['id']}/history")
+    assert response.status_code == 200
+    assert [row["status"] for row in response.json()] == ["failed", "passed"]
+    assert response.json()[0]["target_url"] == "https://two.example"
+
+
+def test_case_history_returns_not_found_for_unknown_case(client):
+    assert client.get("/api/v1/cases/999/history").status_code == 404
