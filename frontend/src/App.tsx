@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -16,6 +16,7 @@ export default function App() {
   const [suiteAnalytics, setSuiteAnalytics] = useState<SuiteAnalytics[]>([]);
   const [runTrend, setRunTrend] = useState<RunTrendPoint[]>([]);
   const [failureHotspots, setFailureHotspots] = useState<FailureHotspot[]>([]);
+  const [flakyCases, setFlakyCases] = useState<FlakyCase[]>([]);
   const [selectedSuite, setSelectedSuite] = useState<number | "">("");
   const [suiteName, setSuiteName] = useState("");
   const [suiteSearch, setSuiteSearch] = useState("");
@@ -53,8 +54,8 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData] = await Promise.all([
-        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(),
+      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData, flakyData] = await Promise.all([
+        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(), api.flakyCases(),
       ]);
       setSuites(suiteData);
       setCases(caseData);
@@ -64,6 +65,7 @@ export default function App() {
       setSuiteAnalytics(suiteAnalyticsData);
       setRunTrend(trendData);
       setFailureHotspots(hotspotData);
+      setFlakyCases(flakyData);
       setApiHealthy(health.status === "healthy");
       setSelectedSuite((current) => current || suiteData[0]?.id || "");
       setError("");
@@ -255,6 +257,9 @@ export default function App() {
               <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
               <Stat label="PASS RATE" value={Math.round(summary.pass_rate)} detail={`${summary.total_runs} recorded runs · percent`} icon="%" />
             </div>
+            <section className="panel"><PanelTitle title="Flaky test cases" subtitle="Cases that have both passed and failed in recent history" />
+              {flakyCases.length === 0 ? <Empty title="No flaky cases detected" text="A case is flagged after it has both passed and failed." /> : <div className="suite-list">{flakyCases.map((item) => <div className="suite-card" key={item.case_id}><div className="suite-info"><strong>{item.case_name}</strong><span>{item.passed} passed · {item.failed} failed across {item.runs_observed} results</span></div><strong>{item.flaky_rate}%</strong></div>)}</div>}
+            </section>
             <section className="panel"><PanelTitle title="Most frequent failures" subtitle="Cases with the highest historical failure counts" />
               {failureHotspots.length === 0 ? <Empty title="No recurring failures" text="Failed cases will appear here when runs record failures." /> : <div className="suite-list">{failureHotspots.map((item) => <div className="suite-card" key={item.case_id}><div className="suite-info"><strong>{item.case_name}</strong><span>{item.failure_count} failures across {item.affected_runs} run(s)</span></div><strong>{new Date(item.last_failed_at).toLocaleDateString()}</strong></div>)}</div>}
             </section>
