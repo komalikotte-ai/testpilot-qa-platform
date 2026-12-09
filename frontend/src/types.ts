@@ -121,3 +121,5 @@ export interface SuiteComparisonSummary { suite_id:number; suite_name:string; ca
 export interface SuiteComparison { first:SuiteComparisonSummary; second:SuiteComparisonSummary; pass_rate_difference:number; }
 
 export interface SlowExecution { run_id:number; suite_id:number; case_id:number; case_name:string; duration_ms:number; status:string; started_at:string; threshold_ms:number; }
+
+export interface RecentFailures { total:number; limit:number; offset:number; items:SearchResult[]; }

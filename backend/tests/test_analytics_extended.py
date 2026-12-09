@@ -43,3 +43,10 @@ def test_slow_execution_diagnostics_apply_threshold(client):
     db.add(TestResult(run_id=run.id,case_id=1,case_name="Slow check",status="passed",expected_status=200,actual_status=200,duration_ms=5000)); db.commit(); db.close()
     assert len(client.get("/api/v1/analytics/slow-executions?threshold_ms=4000").json())==1
     assert client.get("/api/v1/analytics/slow-executions?threshold_ms=6000").json()==[]
+
+
+def test_recent_failures_support_pagination_and_case_filter(client):
+    db=SessionLocal(); s=TestSuite(name="Failure feed"); db.add(s); db.flush(); run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed_with_failures",total=2,passed=0,failed=2); db.add(run); db.flush()
+    for name in ("Login failed","Checkout failed"):db.add(TestResult(run_id=run.id,case_id=1,case_name=name,status="failed",expected_status=200,actual_status=500,duration_ms=1))
+    db.commit(); db.close(); data=client.get("/api/v1/analytics/recent-failures?limit=1&case_contains=Login").json()
+    assert data["total"]==1 and data["items"][0]["case_name"]=="Login failed"
