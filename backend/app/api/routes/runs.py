@@ -308,3 +308,69 @@ def export_filtered_results_csv(
     output.seek(0)
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="testpilot-filtered-results.csv"'})
+
+
+@router.get("/runs/{run_id}/export/junit")
+def export_run_junit_xml(run_id: int, db: Session = Depends(get_db)):
+    """Export a saved run using the widely supported JUnit XML report format."""
+    from xml.etree.ElementTree import Element, SubElement, tostring
+    from fastapi.responses import Response
+
+    run = db.scalar(
+        select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results))
+    )
+    if not run:
+        raise HTTPException(404, "Test run not found")
+
+    suite = db.get(TestSuite, run.suite_id)
+    suite_name = suite.name if suite else f"Suite {run.suite_id}"
+    failures = sum(1 for result in run.results if result.status == "failed")
+    skipped = sum(1 for result in run.results if result.status not in {"passed", "failed"})
+    duration_seconds = sum(max(result.duration_ms, 0) for result in run.results) / 1000
+
+    root = Element("testsuites")
+    xml_suite = SubElement(
+        root,
+        "testsuite",
+        {
+            "name": suite_name,
+            "tests": str(len(run.results)),
+            "failures": str(failures),
+            "errors": "0",
+            "skipped": str(skipped),
+            "time": f"{duration_seconds:.3f}",
+            "timestamp": run.started_at.isoformat(),
+        },
+    )
+    for result in run.results:
+        case = SubElement(
+            xml_suite,
+            "testcase",
+            {
+                "name": result.case_name,
+                "classname": suite_name,
+                "time": f"{max(result.duration_ms, 0) / 1000:.3f}",
+            },
+        )
+        if result.status == "failed":
+            failure = SubElement(
+                case,
+                "failure",
+                {
+                    "message": result.error_message or (
+                        f"Expected HTTP {result.expected_status}, got {result.actual_status}"
+                    ),
+                    "type": "AssertionError",
+                },
+            )
+            failure.text = result.error_message or "HTTP status assertion failed"
+        elif result.status not in {"passed", "failed"}:
+            skipped_node = SubElement(case, "skipped", {"message": result.error_message or "Test was not completed"})
+            skipped_node.text = result.error_message or "Test was not completed"
+
+    xml_content = tostring(root, encoding="unicode", xml_declaration=False)
+    return Response(
+        content='<?xml version="1.0" encoding="UTF-8"?>' + xml_content,
+        media_type="application/xml",
+        headers={"Content-Disposition": f'attachment; filename="testpilot-run-{run_id}.xml"'},
+    )

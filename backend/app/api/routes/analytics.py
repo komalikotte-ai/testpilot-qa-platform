@@ -363,3 +363,397 @@ def case_execution_frequency(suite_id:int|None=Query(default=None,ge=1),limit:in
         latest=db.scalar(select(func.max(TestRun.started_at)).join(TestResult,TestResult.run_id==TestRun.id).where(TestResult.case_id==case.id))
         output.append({"case_id":case.id,"suite_id":case.suite_id,"case_name":case.name,"target_path":case.target_path,"execution_count":count,"last_executed_at":latest,"never_executed":count==0})
     return sorted(output,key=lambda x:(x["execution_count"],x["case_name"]))
+
+
+@router.get("/case-duration-percentiles")
+def case_duration_percentiles(
+    minimum_samples: int = Query(default=3, ge=1, le=1000),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Summarize per-case latency distribution using nearest-rank percentiles."""
+    from collections import defaultdict
+    from math import ceil
+
+    rows = db.execute(
+        select(TestResult.case_id, TestResult.case_name, TestResult.duration_ms)
+        .where(TestResult.duration_ms >= 0)
+        .order_by(TestResult.case_id, TestResult.duration_ms)
+    ).all()
+    samples = defaultdict(list)
+    names = {}
+    for case_id, case_name, duration_ms in rows:
+        samples[case_id].append(duration_ms)
+        names[case_id] = case_name
+
+    summaries = []
+    for case_id, durations in samples.items():
+        if len(durations) < minimum_samples:
+            continue
+        ordered = sorted(durations)
+
+        def percentile(percent):
+            index = max(0, ceil(percent * len(ordered)) - 1)
+            return ordered[index]
+
+        summaries.append({
+            "case_id": case_id,
+            "case_name": names[case_id],
+            "sample_count": len(ordered),
+            "minimum_duration_ms": ordered[0],
+            "median_duration_ms": percentile(0.50),
+            "p90_duration_ms": percentile(0.90),
+            "p95_duration_ms": percentile(0.95),
+            "maximum_duration_ms": ordered[-1],
+            "average_duration_ms": round(sum(ordered) / len(ordered), 2),
+        })
+    summaries.sort(key=lambda item: (item["p95_duration_ms"], item["sample_count"]), reverse=True)
+    return summaries[:limit]
+
+
+@router.get("/suite-latest-runs")
+def suite_latest_runs(db: Session = Depends(get_db)):
+    """Return each suite with its latest run, including suites that have never run."""
+    latest_run_id = (
+        select(func.max(TestRun.id))
+        .where(TestRun.suite_id == TestSuite.id)
+        .scalar_subquery()
+    )
+    rows = db.execute(
+        select(TestSuite, TestRun)
+        .outerjoin(TestRun, TestRun.id == latest_run_id)
+        .order_by(TestSuite.name.asc())
+    ).all()
+
+    response = []
+    for suite, run in rows:
+        response.append({
+            "suite_id": suite.id,
+            "suite_name": suite.name,
+            "latest_run": None if run is None else {
+                "run_id": run.id,
+                "status": run.status,
+                "started_at": run.started_at,
+                "target_url": run.target_url,
+                "total": run.total,
+                "passed": run.passed,
+                "failed": run.failed,
+                "pass_rate": round(run.passed / (run.passed + run.failed) * 100, 2)
+                if run.passed + run.failed else 0,
+            },
+        })
+    return response
+
+
+@router.get("/failure-streaks")
+def case_failure_streaks(
+    minimum_streak: int = Query(default=1, ge=1, le=100),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Find cases whose latest consecutive executions have failed."""
+    rows = db.execute(
+        select(
+            TestResult.case_id,
+            TestResult.case_name,
+            TestResult.status,
+            TestRun.started_at,
+            TestRun.id.label("run_id"),
+            TestResult.error_message,
+        )
+        .join(TestRun, TestResult.run_id == TestRun.id)
+        .order_by(TestResult.case_id.asc(), TestRun.started_at.desc(), TestRun.id.desc())
+    ).all()
+
+    grouped = {}
+    for row in rows:
+        item = grouped.setdefault(row.case_id, {
+            "case_id": row.case_id,
+            "case_name": row.case_name,
+            "consecutive_failures": 0,
+            "latest_run_at": row.started_at,
+            "latest_run_id": row.run_id,
+            "latest_error": row.error_message,
+            "streak_open": True,
+        })
+        if not item["streak_open"]:
+            continue
+        if row.status == "failed":
+            item["consecutive_failures"] += 1
+            item["latest_error"] = item["latest_error"] or row.error_message
+        else:
+            item["streak_open"] = False
+
+    results = [
+        {key: value for key, value in item.items() if key != "streak_open"}
+        for item in grouped.values()
+        if item["consecutive_failures"] >= minimum_streak
+    ]
+    results.sort(
+        key=lambda item: (item["consecutive_failures"], item["latest_run_at"]),
+        reverse=True,
+    )
+    return results[:limit]
+
+
+@router.get("/trend-comparison")
+def compare_execution_periods(
+    current_days: int = Query(default=7, ge=1, le=90),
+    db: Session = Depends(get_db),
+):
+    """Compare the latest N calendar days with the immediately preceding N days."""
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    current_start = today - timedelta(days=current_days - 1)
+    previous_start = current_start - timedelta(days=current_days)
+    current_start_dt = datetime.combine(current_start, datetime.min.time(), tzinfo=timezone.utc)
+    previous_start_dt = datetime.combine(previous_start, datetime.min.time(), tzinfo=timezone.utc)
+    current_end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+
+    def aggregate(start, end):
+        runs = db.scalars(
+            select(TestRun).where(TestRun.started_at >= start, TestRun.started_at < end)
+        ).all()
+        passed = sum(run.passed for run in runs)
+        failed = sum(run.failed for run in runs)
+        checks = passed + failed
+        return {
+            "run_count": len(runs),
+            "passed_checks": passed,
+            "failed_checks": failed,
+            "pass_rate": round(passed / checks * 100, 2) if checks else 0,
+        }
+
+    current = aggregate(current_start_dt, current_end_dt)
+    previous = aggregate(previous_start_dt, current_start_dt)
+    return {
+        "current_period": {
+            "start_date": current_start.isoformat(),
+            "end_date": today.isoformat(),
+            **current,
+        },
+        "previous_period": {
+            "start_date": previous_start.isoformat(),
+            "end_date": (current_start - timedelta(days=1)).isoformat(),
+            **previous,
+        },
+        "changes": {
+            "run_count": current["run_count"] - previous["run_count"],
+            "passed_checks": current["passed_checks"] - previous["passed_checks"],
+            "failed_checks": current["failed_checks"] - previous["failed_checks"],
+            "pass_rate_percentage_points": round(current["pass_rate"] - previous["pass_rate"], 2),
+        },
+    }
+
+
+@router.get("/suite-execution-trends")
+def suite_execution_trends(
+    days: int = Query(default=14, ge=1, le=90),
+    suite_limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Return zero-filled daily run and outcome trends for each suite."""
+    from collections import defaultdict
+    from datetime import date, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=days - 1)
+    suites = db.scalars(
+        select(TestSuite).order_by(TestSuite.name.asc()).limit(suite_limit)
+    ).all()
+    runs = db.scalars(
+        select(TestRun)
+        .where(TestRun.started_at >= datetime.combine(start_day, datetime.min.time(), tzinfo=timezone.utc))
+        .order_by(TestRun.started_at.asc())
+    ).all()
+
+    by_suite_day = defaultdict(list)
+    for run in runs:
+        by_suite_day[(run.suite_id, run.started_at.date())].append(run)
+
+    response = []
+    for suite in suites:
+        points = []
+        for offset in range(days):
+            day = start_day + timedelta(days=offset)
+            day_runs = by_suite_day[(suite.id, day)]
+            passed = sum(run.passed for run in day_runs)
+            failed = sum(run.failed for run in day_runs)
+            checks = passed + failed
+            points.append({
+                "date": day.isoformat(),
+                "runs": len(day_runs),
+                "passed_checks": passed,
+                "failed_checks": failed,
+                "pass_rate": round(passed / checks * 100, 2) if checks else 0,
+            })
+        response.append({
+            "suite_id": suite.id,
+            "suite_name": suite.name,
+            "points": points,
+        })
+    return response
+
+
+@router.get("/failure-fingerprints")
+def failure_fingerprints(
+    limit: int = Query(default=20, ge=1, le=100),
+    minimum_occurrences: int = Query(default=2, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """Group repeated failure messages after normalizing volatile values."""
+    import hashlib
+    import re
+    from collections import defaultdict
+
+    rows = db.execute(
+        select(
+            TestResult.case_id,
+            TestResult.case_name,
+            TestResult.error_message,
+            TestRun.id.label("run_id"),
+            TestRun.started_at,
+        )
+        .join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestResult.status == "failed")
+        .order_by(TestRun.started_at.desc())
+    ).all()
+
+    groups = {}
+    for row in rows:
+        raw_message = (row.error_message or "Unspecified test failure").strip()
+        normalized = re.sub(r"https?://\S+", "<url>", raw_message, flags=re.IGNORECASE)
+        normalized = re.sub(r"\b[0-9a-f]{8}-[0-9a-f-]{27,}\b", "<id>", normalized, flags=re.IGNORECASE)
+        normalized = re.sub(r"\b\d+\b", "<n>", normalized)
+        normalized = re.sub(r"\s+", " ", normalized).strip().lower()
+        fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+        item = groups.setdefault(fingerprint, {
+            "fingerprint": fingerprint,
+            "normalized_message": normalized,
+            "sample_message": raw_message[:500],
+            "occurrences": 0,
+            "case_ids": set(),
+            "case_names": set(),
+            "run_ids": set(),
+            "last_seen_at": row.started_at,
+        })
+        item["occurrences"] += 1
+        item["case_ids"].add(row.case_id)
+        item["case_names"].add(row.case_name)
+        item["run_ids"].add(row.run_id)
+
+    results = []
+    for item in groups.values():
+        if item["occurrences"] < minimum_occurrences:
+            continue
+        results.append({
+            **{key: value for key, value in item.items() if key not in {"case_ids", "case_names", "run_ids"}},
+            "affected_cases": len(item["case_ids"]),
+            "affected_runs": len(item["run_ids"]),
+            "case_names": sorted(item["case_names"]),
+        })
+    results.sort(key=lambda item: (item["occurrences"], item["last_seen_at"]), reverse=True)
+    return results[:limit]
+
+
+@router.get("/suite-run-duration-statistics")
+def suite_run_duration_statistics(
+    minimum_runs: int = Query(default=2, ge=1, le=1000),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Aggregate case execution time into per-run and per-suite duration statistics."""
+    from collections import defaultdict
+    from math import ceil
+
+    rows = db.execute(
+        select(TestRun.suite_id, TestRun.id, TestResult.duration_ms)
+        .join(TestResult, TestResult.run_id == TestRun.id)
+        .where(TestResult.duration_ms >= 0)
+        .order_by(TestRun.suite_id, TestRun.id)
+    ).all()
+    run_durations = defaultdict(int)
+    for suite_id, run_id, duration_ms in rows:
+        run_durations[(suite_id, run_id)] += duration_ms
+
+    suite_samples = defaultdict(list)
+    for (suite_id, _run_id), duration_ms in run_durations.items():
+        suite_samples[suite_id].append(duration_ms)
+
+    suite_names = dict(db.execute(select(TestSuite.id, TestSuite.name)).all())
+    summaries = []
+    for suite_id, durations in suite_samples.items():
+        if len(durations) < minimum_runs:
+            continue
+        ordered = sorted(durations)
+
+        def percentile(percent):
+            return ordered[max(0, ceil(percent * len(ordered)) - 1)]
+
+        summaries.append({
+            "suite_id": suite_id,
+            "suite_name": suite_names.get(suite_id, f"Suite {suite_id}"),
+            "runs_measured": len(ordered),
+            "minimum_duration_ms": ordered[0],
+            "median_duration_ms": percentile(0.50),
+            "p90_duration_ms": percentile(0.90),
+            "maximum_duration_ms": ordered[-1],
+            "average_duration_ms": round(sum(ordered) / len(ordered), 2),
+        })
+    summaries.sort(key=lambda item: (item["p90_duration_ms"], item["runs_measured"]), reverse=True)
+    return summaries[:limit]
+
+
+@router.get("/case-execution-freshness")
+def case_execution_freshness(
+    stale_after_days: int = Query(default=30, ge=1, le=365),
+    suite_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+):
+    """Identify test cases that have never run or have not run within the freshness window."""
+    from datetime import datetime, timedelta, timezone
+
+    query = (
+        select(
+            TestCase.id,
+            TestCase.suite_id,
+            TestCase.name,
+            TestCase.target_path,
+            func.max(TestRun.started_at).label("last_executed_at"),
+            func.count(TestResult.id).label("execution_count"),
+        )
+        .outerjoin(TestResult, TestResult.case_id == TestCase.id)
+        .outerjoin(TestRun, TestRun.id == TestResult.run_id)
+        .group_by(TestCase.id, TestCase.suite_id, TestCase.name, TestCase.target_path)
+        .order_by(TestCase.suite_id.asc(), TestCase.name.asc())
+    )
+    if suite_id is not None:
+        query = query.where(TestCase.suite_id == suite_id)
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=stale_after_days)
+    stale_cases = []
+    for row in db.execute(query).all():
+        last_run = row.last_executed_at
+        if last_run is not None and last_run.tzinfo is None:
+            last_run = last_run.replace(tzinfo=timezone.utc)
+        is_never_executed = last_run is None
+        if not is_never_executed and last_run >= cutoff:
+            continue
+        stale_cases.append({
+            "case_id": row.id,
+            "suite_id": row.suite_id,
+            "case_name": row.name,
+            "target_path": row.target_path,
+            "execution_count": row.execution_count,
+            "last_executed_at": last_run,
+            "never_executed": is_never_executed,
+            "days_since_last_execution": None if is_never_executed else max(
+                0, (datetime.now(timezone.utc) - last_run).days
+            ),
+        })
+    return {
+        "stale_after_days": stale_after_days,
+        "total_stale_cases": len(stale_cases),
+        "items": stale_cases,
+    }
