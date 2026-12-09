@@ -174,3 +174,21 @@ def status_code_distribution(limit: int = Query(default=12, ge=1, le=50), db: Se
     return [{"actual_status": row.actual_status, "label": str(row.actual_status) if row.actual_status is not None else "No response",
         "result_count": row.result_count, "failed_count": int(row.failed_count or 0),
         "share_percent": round(row.result_count / total * 100, 2) if total else 0} for row in rows]
+
+
+@router.get("/target-hosts")
+def target_host_analytics(limit: int = Query(default=10, ge=1, le=50), db: Session = Depends(get_db)):
+    from urllib.parse import urlparse
+    runs = db.scalars(select(TestRun).order_by(TestRun.started_at.desc())).all()
+    grouped = {}
+    for run in runs:
+        host = (urlparse(run.target_url).hostname or "unknown").lower()
+        item = grouped.setdefault(host, {"host": host, "runs": 0, "passed_checks": 0, "failed_checks": 0, "failed_runs": 0})
+        item["runs"] += 1; item["passed_checks"] += run.passed; item["failed_checks"] += run.failed
+        item["failed_runs"] += int(run.failed > 0)
+    rows = list(grouped.values())
+    for item in rows:
+        checks = item["passed_checks"] + item["failed_checks"]
+        item["pass_rate"] = round(item["passed_checks"] / checks * 100, 2) if checks else 0
+        item["failed_run_rate"] = round(item["failed_runs"] / item["runs"] * 100, 2) if item["runs"] else 0
+    return sorted(rows, key=lambda item: (item["runs"], item["failed_run_rate"]), reverse=True)[:limit]
