@@ -409,3 +409,19 @@ def test_bulk_delete_cases_rejects_empty_duplicate_and_oversized_ids(client):
     assert client.post("/api/v1/cases/bulk-delete", json={"ids": []}).status_code == 422
     assert client.post("/api/v1/cases/bulk-delete", json={"ids": [1, 1]}).status_code == 422
     assert client.post("/api/v1/cases/bulk-delete", json={"ids": list(range(1, 102))}).status_code == 422
+
+
+def test_delete_run_removes_run_and_saved_results(client):
+    suite = client.post("/api/v1/suites", json={"name": "Run deletion suite"}).json()
+    run = client.post(
+        f"/api/v1/suites/{suite['id']}/runs",
+        json={"target_url": "https://example.com"},
+    ).json()
+    response = client.delete(f"/api/v1/runs/{run['id']}")
+    assert response.status_code == 204
+    assert client.get(f"/api/v1/runs/{run['id']}").status_code == 404
+    assert client.get("/api/v1/runs").json() == []
+
+
+def test_delete_run_returns_not_found_for_unknown_id(client):
+    assert client.delete("/api/v1/runs/999").status_code == 404
