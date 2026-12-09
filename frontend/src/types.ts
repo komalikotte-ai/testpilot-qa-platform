@@ -112,3 +112,5 @@ export interface CoverageGap { case_id:number; suite_id:number; suite_name:strin
 export interface RegressionMetric { case_id:number; case_name:string; previous_run_at:string; latest_run_at:string; latest_error:string; }
 
 export interface CaseDurationTrend { case_id:number; case_name:string; sample_count:number; latest_duration_ms:number; average_duration_ms:number; minimum_duration_ms:number; maximum_duration_ms:number; duration_change_ms:number; }
+
+export interface ExecutionCalendarDay { date:string; runs:number; passed:number; failed:number; pass_rate:number; }

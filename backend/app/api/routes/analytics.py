@@ -272,3 +272,15 @@ def case_duration_trends(limit:int=Query(default=20,ge=1,le=100),samples:int=Que
         d=item["durations"]
         if len(d)>=2:out.append({"case_id":item["case_id"],"case_name":item["case_name"],"sample_count":len(d),"latest_duration_ms":d[0],"average_duration_ms":round(sum(d)/len(d),2),"minimum_duration_ms":min(d),"maximum_duration_ms":max(d),"duration_change_ms":d[0]-d[-1]})
     return sorted(out,key=lambda x:x["average_duration_ms"],reverse=True)[:limit]
+
+@router.get("/execution-calendar")
+def execution_calendar(days:int=Query(default=30,ge=1,le=180),db:Session=Depends(get_db)):
+    today=datetime.now(timezone.utc).date(); start=today-timedelta(days=days-1)
+    runs=db.scalars(select(TestRun).where(TestRun.started_at>=datetime.combine(start,datetime.min.time(),tzinfo=timezone.utc))).all()
+    daily={(start+timedelta(days=i)).isoformat():{"date":(start+timedelta(days=i)).isoformat(),"runs":0,"passed":0,"failed":0} for i in range(days)}
+    for run in runs:
+        key=run.started_at.date().isoformat()
+        if key in daily:daily[key]["runs"]+=1;daily[key]["passed"]+=run.passed;daily[key]["failed"]+=run.failed
+    for item in daily.values():
+        total=item["passed"]+item["failed"];item["pass_rate"]=round(item["passed"]/total*100,2) if total else 0
+    return list(daily.values())
