@@ -129,3 +129,16 @@ export interface EndpointReliability { target_path:string; checks:number; passed
 export interface RunIntegrity { run_id:number; stored_total:number; actual_total:number; stored_passed:number; actual_passed:number; stored_failed:number; actual_failed:number; integrity_ok:boolean; issues:string[]; }
 
 export interface CaseExecutionFrequency { case_id:number; suite_id:number; case_name:string; target_path:string; execution_count:number; last_executed_at:string|null; never_executed:boolean; }
+
+
+export interface FlakyConfidence {
+  case_id: number;
+  case_name: string;
+  runs_observed: number;
+  passed: number;
+  failed: number;
+  flaky_rate: number;
+  confidence_level: number;
+  lower_bound: number;
+  upper_bound: number;
+}
