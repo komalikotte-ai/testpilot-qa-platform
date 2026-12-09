@@ -142,3 +142,7 @@ export interface FlakyConfidence {
   lower_bound: number;
   upper_bound: number;
 }
+
+
+export interface DetailedRunComparisonCase { case_id: number; case_name: string; category: "regressed" | "recovered" | "unchanged" | "newly_included" | "removed"; previous_status: string | null; current_status: string | null; duration_delta_ms: number | null; }
+export interface DetailedRunComparison { first_run_id: number; second_run_id: number; summary: Record<DetailedRunComparisonCase["category"], number>; cases: DetailedRunComparisonCase[]; }
