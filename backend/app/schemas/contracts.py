@@ -39,6 +39,8 @@ class SuiteOut(BaseModel):
     created_at: datetime
     case_count: int = 0
     labels: list[str] = Field(default_factory=list)
+    archived: bool = False
+    archived_at: datetime | None = None
     model_config = ConfigDict(from_attributes=True)
 
 
