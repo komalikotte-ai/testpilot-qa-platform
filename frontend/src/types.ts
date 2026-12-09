@@ -114,3 +114,5 @@ export interface RegressionMetric { case_id:number; case_name:string; previous_r
 export interface CaseDurationTrend { case_id:number; case_name:string; sample_count:number; latest_duration_ms:number; average_duration_ms:number; minimum_duration_ms:number; maximum_duration_ms:number; duration_change_ms:number; }
 
 export interface ExecutionCalendarDay { date:string; runs:number; passed:number; failed:number; pass_rate:number; }
+
+export interface StatusMismatch { run_id:number; suite_id:number; case_id:number; case_name:string; expected_status:number; actual_status:number|null; started_at:string; error_message:string; }
