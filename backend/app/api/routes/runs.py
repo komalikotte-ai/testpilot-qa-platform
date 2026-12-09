@@ -70,7 +70,7 @@ def search_run_results(
     if status_filter:
         query = query.where(TestResult.status == status_filter)
     if case_contains and case_contains.strip():
-        query = query.where(TestResult.case_name.ilike(f\"%{case_contains.strip()}%\"))
+        query = query.where(TestResult.case_name.ilike("%" + case_contains.strip() + "%"))
     rows = db.execute(query.order_by(TestRun.started_at.desc(), TestResult.id.desc()).limit(limit)).all()
     return [{
         "run_id": run.id, "suite_id": run.suite_id, "target_url": run.target_url,
