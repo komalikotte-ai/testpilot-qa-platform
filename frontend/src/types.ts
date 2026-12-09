@@ -13,6 +13,7 @@ export interface TestCase {
   target_path: string;
   expected_status: number;
   priority: "critical" | "high" | "normal" | "low";
+  tags: string[];
   created_at: string;
 }
 export interface Result {
