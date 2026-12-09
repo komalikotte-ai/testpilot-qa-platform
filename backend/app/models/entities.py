@@ -21,6 +21,9 @@ class TestSuite(Base):
     label_records: Mapped[list["TestSuiteLabel"]] = relationship(
         back_populates="suite", cascade="all, delete-orphan", order_by="TestSuiteLabel.name"
     )
+    archive_record: Mapped["TestSuiteArchive | None"] = relationship(
+        back_populates="suite", uselist=False, cascade="all, delete-orphan"
+    )
 
     @property
     def labels(self) -> list[str]:
@@ -30,6 +33,15 @@ class TestSuite(Base):
     def labels(self, values: list[str]) -> None:
         normalized = sorted({value.strip().lower() for value in values if value.strip()})
         self.label_records = [TestSuiteLabel(name=value) for value in normalized]
+
+
+class TestSuiteArchive(Base):
+    __tablename__ = "test_suite_archives"
+
+    suite_id: Mapped[int] = mapped_column(ForeignKey("test_suites.id", ondelete="CASCADE"), primary_key=True)
+    archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    reason: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    suite: Mapped["TestSuite"] = relationship(back_populates="archive_record")
 
 
 class TestSuiteLabel(Base):
