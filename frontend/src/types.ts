@@ -116,3 +116,6 @@ export interface CaseDurationTrend { case_id:number; case_name:string; sample_co
 export interface ExecutionCalendarDay { date:string; runs:number; passed:number; failed:number; pass_rate:number; }
 
 export interface StatusMismatch { run_id:number; suite_id:number; case_id:number; case_name:string; expected_status:number; actual_status:number|null; started_at:string; error_message:string; }
+
+export interface SuiteComparisonSummary { suite_id:number; suite_name:string; case_count:number; run_count:number; passed_checks:number; failed_checks:number; pass_rate:number; }
+export interface SuiteComparison { first:SuiteComparisonSummary; second:SuiteComparisonSummary; pass_rate_difference:number; }

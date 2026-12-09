@@ -292,3 +292,18 @@ def status_mismatches(limit:int=Query(default=100,ge=1,le=500),suite_id:int|None
     if suite_id is not None:q=q.where(TestRun.suite_id==suite_id)
     rows=db.execute(q.order_by(TestRun.started_at.desc()).limit(limit)).all()
     return [{"run_id":run.id,"suite_id":run.suite_id,"case_id":r.case_id,"case_name":r.case_name,"expected_status":r.expected_status,"actual_status":r.actual_status,"started_at":run.started_at,"error_message":r.error_message} for r,run in rows]
+
+
+@router.get("/suite-comparison")
+def suite_comparison(first_suite_id:int=Query(ge=1),second_suite_id:int=Query(ge=1),db:Session=Depends(get_db)):
+    from fastapi import HTTPException
+    if first_suite_id==second_suite_id:raise HTTPException(422,"Choose two different suites")
+    suites=db.scalars(select(TestSuite).where(TestSuite.id.in_([first_suite_id,second_suite_id]))).all(); by_id={s.id:s for s in suites}
+    if len(by_id)!=2:raise HTTPException(404,"One or both suites were not found")
+    output=[]
+    for sid in (first_suite_id,second_suite_id):
+        suite=by_id[sid]; runs=db.scalars(select(TestRun).where(TestRun.suite_id==sid,TestRun.status!="running")).all()
+        passed=sum(r.passed for r in runs); failed=sum(r.failed for r in runs); checks=passed+failed
+        cases=db.scalar(select(func.count()).select_from(TestCase).where(TestCase.suite_id==sid)) or 0
+        output.append({"suite_id":sid,"suite_name":suite.name,"case_count":cases,"run_count":len(runs),"passed_checks":passed,"failed_checks":failed,"pass_rate":round(passed/checks*100,2) if checks else 0})
+    return {"first":output[0],"second":output[1],"pass_rate_difference":round(output[0]["pass_rate"]-output[1]["pass_rate"],2)}
