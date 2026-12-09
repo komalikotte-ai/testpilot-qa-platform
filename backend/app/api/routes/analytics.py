@@ -655,3 +655,51 @@ def failure_fingerprints(
         })
     results.sort(key=lambda item: (item["occurrences"], item["last_seen_at"]), reverse=True)
     return results[:limit]
+
+
+@router.get("/suite-run-duration-statistics")
+def suite_run_duration_statistics(
+    minimum_runs: int = Query(default=2, ge=1, le=1000),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Aggregate case execution time into per-run and per-suite duration statistics."""
+    from collections import defaultdict
+    from math import ceil
+
+    rows = db.execute(
+        select(TestRun.suite_id, TestRun.id, TestResult.duration_ms)
+        .join(TestResult, TestResult.run_id == TestRun.id)
+        .where(TestResult.duration_ms >= 0)
+        .order_by(TestRun.suite_id, TestRun.id)
+    ).all()
+    run_durations = defaultdict(int)
+    for suite_id, run_id, duration_ms in rows:
+        run_durations[(suite_id, run_id)] += duration_ms
+
+    suite_samples = defaultdict(list)
+    for (suite_id, _run_id), duration_ms in run_durations.items():
+        suite_samples[suite_id].append(duration_ms)
+
+    suite_names = dict(db.execute(select(TestSuite.id, TestSuite.name)).all())
+    summaries = []
+    for suite_id, durations in suite_samples.items():
+        if len(durations) < minimum_runs:
+            continue
+        ordered = sorted(durations)
+
+        def percentile(percent):
+            return ordered[max(0, ceil(percent * len(ordered)) - 1)]
+
+        summaries.append({
+            "suite_id": suite_id,
+            "suite_name": suite_names.get(suite_id, f"Suite {suite_id}"),
+            "runs_measured": len(ordered),
+            "minimum_duration_ms": ordered[0],
+            "median_duration_ms": percentile(0.50),
+            "p90_duration_ms": percentile(0.90),
+            "maximum_duration_ms": ordered[-1],
+            "average_duration_ms": round(sum(ordered) / len(ordered), 2),
+        })
+    summaries.sort(key=lambda item: (item["p90_duration_ms"], item["runs_measured"]), reverse=True)
+    return summaries[:limit]
