@@ -1063,3 +1063,25 @@ def test_suite_playwright_export_generates_spec_with_path_and_expected_status(cl
 
 def test_suite_playwright_export_returns_not_found_for_unknown_suite(client):
     assert client.get("/api/v1/suites/999/export/playwright").status_code == 404
+
+
+def test_suite_stability_uses_latest_completed_runs_and_excludes_running(client):
+    from datetime import datetime, timedelta, timezone
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun
+    suite = client.post("/api/v1/suites", json={"name": "Stability suite"}).json()
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        db.add_all([
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0, started_at=now - timedelta(minutes=3)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1, started_at=now - timedelta(minutes=2)),
+            TestRun(suite_id=suite["id"], target_url="https://example.com", status="running", total=1, passed=0, failed=0, started_at=now - timedelta(minutes=1)),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/suite-stability?runs_per_suite=2")
+    metric = next(item for item in response.json() if item["suite_id"] == suite["id"])
+    assert response.status_code == 200 and metric["runs_observed"] == 2
+    assert metric["stable_runs"] == 1 and metric["stability_rate"] == 50.0
+
+
+def test_suite_stability_validates_window(client):
+    assert client.get("/api/v1/analytics/suite-stability?runs_per_suite=0").status_code == 422

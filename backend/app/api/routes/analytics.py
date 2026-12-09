@@ -219,3 +219,17 @@ def failure_category_analytics(limit: int = Query(default=10, ge=1, le=30), db: 
             item["latest_failure_at"] = started_at
     output = [{"category": item["category"], "failure_count": item["failure_count"], "affected_cases": len(item["affected_cases"]), "latest_failure_at": item["latest_failure_at"]} for item in categories.values()]
     return sorted(output, key=lambda item: item["failure_count"], reverse=True)[:limit]
+
+
+@router.get("/suite-stability")
+def suite_stability(runs_per_suite: int = Query(default=10, ge=1, le=50), db: Session = Depends(get_db)):
+    suites = db.scalars(select(TestSuite).order_by(TestSuite.name)).all()
+    output = []
+    for suite in suites:
+        completed = db.scalars(select(TestRun).where(TestRun.suite_id == suite.id, TestRun.status != "running")
+            .order_by(TestRun.started_at.desc(), TestRun.id.desc()).limit(runs_per_suite)).all()
+        stable = sum(1 for run in completed if run.failed == 0)
+        output.append({"suite_id": suite.id, "suite_name": suite.name, "runs_observed": len(completed),
+            "stable_runs": stable, "unstable_runs": len(completed) - stable,
+            "stability_rate": round(stable / len(completed) * 100, 2) if completed else 0})
+    return output
