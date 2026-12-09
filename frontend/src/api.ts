@@ -45,6 +45,7 @@ export const api = {
   compareRuns: (first: number, second: number) => request<RunComparison>(`/api/v1/runs/compare?first_run_id=${first}&second_run_id=${second}`),
   runs: (targetContains?: string) => request<TestRun[]>(`/api/v1/runs${targetContains ? `?target_contains=${encodeURIComponent(targetContains)}` : ""}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
+  rerunFailed: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun-failed`, { method: "POST" }),
   deleteRun: (runId: number) => request<void>(`/api/v1/runs/${runId}`, { method: "DELETE" }),
   execute: (suiteId: number, target_url: string) =>
     request<TestRun>(`/api/v1/suites/${suiteId}/runs`, { method: "POST", body: JSON.stringify({ target_url }) }),
