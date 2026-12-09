@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.entities import TestCase, TestSuite
-from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut
+from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate
 
 router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
 
@@ -64,3 +64,20 @@ def delete_case(case_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Test case not found")
     db.delete(case)
     db.commit()
+
+
+
+@router.post("/bulk", response_model=list[CaseOut], status_code=status.HTTP_201_CREATED)
+def bulk_create_cases(payload: CaseBulkCreate, db: Session = Depends(get_db)):
+    suite_ids = {item.suite_id for item in payload.cases}
+    existing_ids = set(db.scalars(select(TestSuite.id).where(TestSuite.id.in_(suite_ids))).all())
+    missing_ids = sorted(suite_ids - existing_ids)
+    if missing_ids:
+        raise HTTPException(404, f"Test suite(s) not found: {', '.join(map(str, missing_ids))}")
+
+    created = [TestCase(**item.model_dump()) for item in payload.cases]
+    db.add_all(created)
+    db.commit()
+    for case in created:
+        db.refresh(case)
+    return created

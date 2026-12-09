@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
 import type { Suite, TestCase, TestRun, DashboardSummary } from "./types";
@@ -104,6 +104,30 @@ export default function App() {
     setCaseName(""); setCaseDescription("");
   }
 
+  async function importCases(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 100) {
+        throw new Error("Choose a JSON array containing 1 to 100 test cases.");
+      }
+      const payload = parsed.map((item) => {
+        if (!item || typeof item !== "object") throw new Error("Each test case must be a JSON object.");
+        const record = item as Record<string, unknown>;
+        if (typeof record.name !== "string" || typeof record.target_path !== "string" || typeof record.expected_status !== "number") {
+          throw new Error("Each case needs name, target_path, and expected_status fields.");
+        }
+        return { suite_id: Number(record.suite_id || selectedSuite), name: record.name, description: typeof record.description === "string" ? record.description : "", target_path: record.target_path, expected_status: record.expected_status };
+      });
+      if (payload.some((item) => !Number.isInteger(item.suite_id) || item.suite_id < 1)) throw new Error("Select a suite or include a valid suite_id in every case.");
+      await perform(() => api.bulkCreateCases(payload), `${payload.length} test case(s) imported.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to import JSON file.");
+    }
+  }
+
   function startCaseEdit(item: TestCase) {
     setEditingCaseId(item.id);
     setEditCaseName(item.name);
@@ -201,7 +225,7 @@ export default function App() {
             <section className="panel"><PanelTitle title="Add a test case" subtitle="Define an HTTP response smoke check." />
               <form onSubmit={createCase}><div className="field"><label>TEST SUITE</label><select value={selectedSuite} onChange={(e) => setSelectedSuite(e.target.value ? Number(e.target.value) : "")} required><option value="">Select suite</option>{suites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div><div className="field"><label>CASE NAME</label><input value={caseName} onChange={(e) => setCaseName(e.target.value)} placeholder="Homepage returns successfully" required minLength={2} /></div><div className="field"><label>DESCRIPTION</label><textarea value={caseDescription} onChange={(e) => setCaseDescription(e.target.value)} rows={3} placeholder="Describe what is being checked" /></div><div className="field"><label>URL PATH</label><input value={casePath} onChange={(e) => setCasePath(e.target.value)} placeholder="/" required /></div><div className="field"><label>EXPECTED HTTP STATUS</label><input type="number" min={100} max={599} value={expectedStatus} onChange={(e) => setExpectedStatus(Number(e.target.value))} /></div><button className="primary-btn" disabled={busy || !selectedSuite}>Add test case</button></form>
             </section>
-            <section className="panel"><PanelTitle title="Test cases" subtitle={selectedSuite ? `${visibleCases.length} of ${selectedCases.length} case(s) shown` : "Select a suite to view cases"} />
+            <section className="panel"><PanelTitle title="Test cases" subtitle={selectedSuite ? `${visibleCases.length} of ${selectedCases.length} case(s) shown` : "Select a suite to view cases"} action={<label className="import-btn">↑ Import JSON<input type="file" accept=".json,application/json" onChange={importCases} disabled={busy} /></label>} />
               {selectedCases.length > 0 && <div className="case-filters"><input aria-label="Search test cases" placeholder="Search name, description, or path…" value={caseSearch} onChange={(e) => setCaseSearch(e.target.value)} /><select aria-label="Filter by expected status" value={caseStatusFilter} onChange={(e) => setCaseStatusFilter(e.target.value)}><option value="all">All expected statuses</option><option value="200">HTTP 200</option><option value="201">HTTP 201</option><option value="204">HTTP 204</option><option value="301">HTTP 301</option><option value="400">HTTP 400</option><option value="401">HTTP 401</option><option value="403">HTTP 403</option><option value="404">HTTP 404</option><option value="500">HTTP 500</option></select></div>}
               {selectedCases.length === 0 ? <Empty title="No test cases" text="Add a case to the selected suite." /> : visibleCases.length === 0 ? <Empty title="No matching cases" text="Change the search term or expected status filter." /> : <div className="case-list">{visibleCases.map((item) => <div className="case-row case-row-editable" key={item.id}><div className="case-check">✓</div>{editingCaseId === item.id ? <form className="case-edit-form" onSubmit={saveCaseEdit}><input aria-label="Case name" value={editCaseName} onChange={(e) => setEditCaseName(e.target.value)} required minLength={2} /><input aria-label="Case description" value={editCaseDescription} onChange={(e) => setEditCaseDescription(e.target.value)} placeholder="Description" /><div className="case-edit-fields"><input aria-label="Target path" value={editCasePath} onChange={(e) => setEditCasePath(e.target.value)} required /><input aria-label="Expected HTTP status" type="number" min={100} max={599} value={editExpectedStatus} onChange={(e) => setEditExpectedStatus(Number(e.target.value))} /></div><div className="case-edit-actions"><button className="small-btn" type="submit" disabled={busy}>Save</button><button className="small-btn muted" type="button" onClick={() => setEditingCaseId(null)}>Cancel</button></div></form> : <><div className="case-info"><strong>{item.name}</strong><span>{item.target_path} · expects HTTP {item.expected_status}</span></div><button className="small-btn" onClick={() => startCaseEdit(item)}>Edit</button><button className="icon-btn danger" title="Delete case" onClick={() => void perform(() => api.deleteCase(item.id), "Test case deleted.")}>×</button></>}</div>)}</div>}
             </section>
