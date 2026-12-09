@@ -3,7 +3,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from app.db.session import get_db
-from app.models.entities import TestSuite, TestCase
+from app.models.entities import TestSuite, TestCase, TestSuiteLabel
 from app.schemas.contracts import SuiteCreate, SuiteUpdate, SuiteOut, CaseCreate
 
 router = APIRouter(prefix="/api/v1/suites", tags=["Test Suites"])
@@ -14,7 +14,7 @@ def serialize_suite(db: Session, suite: TestSuite):
         id=suite.id, name=suite.name, description=suite.description,
         created_at=suite.created_at,
         case_count=db.scalar(select(TestCase).where(TestCase.suite_id == suite.id).count())
-        if False else len(suite.cases),
+        if False else len(suite.cases), labels=suite.labels,
     )
 
 
@@ -23,6 +23,7 @@ def list_suites(
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of suites to return."),
     offset: int = Query(default=0, ge=0, description="Number of suites to skip."),
     search: str | None = Query(default=None, min_length=1, max_length=120),
+    label: str | None = Query(default=None, min_length=1, max_length=40),
     db: Session = Depends(get_db),
 ):
     query = select(TestSuite)
@@ -30,6 +31,8 @@ def list_suites(
         from sqlalchemy import func
         term = search.strip().lower()
         query = query.where(func.lower(TestSuite.name).contains(term) | func.lower(TestSuite.description).contains(term))
+    if label and label.strip():
+        query = query.join(TestSuiteLabel).where(TestSuiteLabel.name == label.strip().lower())
     query = query.order_by(TestSuite.id.desc()).limit(limit).offset(offset)
     return [serialize_suite(db, suite) for suite in db.scalars(query).all()]
 
@@ -82,6 +85,7 @@ def duplicate_suite(suite_id: int, db: Session = Depends(get_db)):
     duplicate = TestSuite(
         name=f"{original.name} (copy)",
         description=original.description,
+        labels=original.labels,
     )
     for case in original.cases:
         duplicate.cases.append(TestCase(
@@ -103,7 +107,7 @@ def export_suite_json(suite_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Test suite not found")
     return {
         "format": "testpilot-suite-v1",
-        "suite": {"name": suite.name, "description": suite.description},
+        "suite": {"name": suite.name, "description": suite.description, "labels": suite.labels},
         "cases": [
             {"name": case.name, "description": case.description,
              "target_path": case.target_path, "expected_status": case.expected_status}
