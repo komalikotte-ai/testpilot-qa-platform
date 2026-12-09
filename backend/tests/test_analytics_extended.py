@@ -29,3 +29,10 @@ def test_status_mismatch_report_returns_unexpected_code(client):
     db=SessionLocal(); s=TestSuite(name="Mismatch"); db.add(s); db.flush(); run=TestRun(suite_id=s.id,target_url="https://example.com",status="completed_with_failures",total=1,passed=0,failed=1); db.add(run); db.flush()
     db.add(TestResult(run_id=run.id,case_id=9,case_name="Bad response",status="failed",expected_status=200,actual_status=503,duration_ms=1)); db.commit(); db.close()
     data=client.get("/api/v1/analytics/status-mismatches").json(); assert len(data)==1 and data[0]["actual_status"]==503
+
+
+def test_suite_comparison_validates_and_returns_both_suites(client):
+    first=client.post("/api/v1/suites",json={"name":"Compare A"}).json(); second=client.post("/api/v1/suites",json={"name":"Compare B"}).json()
+    response=client.get(f"/api/v1/analytics/suite-comparison?first_suite_id={first['id']}&second_suite_id={second['id']}")
+    assert response.status_code==200 and response.json()["first"]["suite_id"]==first["id"]
+    assert client.get(f"/api/v1/analytics/suite-comparison?first_suite_id={first['id']}&second_suite_id={first['id']}").status_code==422
