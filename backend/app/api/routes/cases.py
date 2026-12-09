@@ -95,3 +95,21 @@ def bulk_delete_cases(payload: CaseBulkDelete, db: Session = Depends(get_db)):
         db.delete(case)
     db.commit()
     return {"deleted_count": len(records)}
+
+
+@router.post("/{case_id}/duplicate", response_model=CaseOut, status_code=status.HTTP_201_CREATED)
+def duplicate_case(case_id: int, db: Session = Depends(get_db)):
+    original = db.get(TestCase, case_id)
+    if not original:
+        raise HTTPException(404, "Test case not found")
+    duplicate = TestCase(
+        suite_id=original.suite_id,
+        name=f"{original.name} (copy)",
+        description=original.description,
+        target_path=original.target_path,
+        expected_status=original.expected_status,
+    )
+    db.add(duplicate)
+    db.commit()
+    db.refresh(duplicate)
+    return duplicate
