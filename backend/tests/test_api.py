@@ -517,3 +517,36 @@ def test_suite_analytics_reports_counts_and_pass_rate(client, monkeypatch):
 
 def test_suite_analytics_returns_empty_list_without_suites(client):
     assert client.get("/api/v1/analytics/suites").json() == []
+
+
+def test_compare_runs_reports_case_status_and_duration_changes(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+
+    suite = client.post("/api/v1/suites", json={"name": "Comparison suite"}).json()
+    with SessionLocal() as db:
+        first = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0)
+        second = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add_all([first, second])
+        db.flush()
+        db.add_all([
+            TestResult(run_id=first.id, case_id=77, case_name="Homepage", status="passed", expected_status=200, actual_status=200, duration_ms=120, error_message=""),
+            TestResult(run_id=second.id, case_id=77, case_name="Homepage", status="failed", expected_status=200, actual_status=500, duration_ms=240, error_message="Unexpected status"),
+        ])
+        db.commit()
+        first_id, second_id = first.id, second.id
+
+    response = client.get(f"/api/v1/runs/compare?first_run_id={first_id}&second_run_id={second_id}")
+    assert response.status_code == 200
+    item = response.json()["cases"][0]
+    assert item["case_name"] == "Homepage"
+    assert item["first_status"] == "passed"
+    assert item["second_status"] == "failed"
+    assert item["first_duration_ms"] == 120
+    assert item["second_duration_ms"] == 240
+    assert item["status_changed"] is True
+
+
+def test_compare_runs_rejects_same_or_missing_run_ids(client):
+    assert client.get("/api/v1/runs/compare?first_run_id=1&second_run_id=1").status_code == 422
+    assert client.get("/api/v1/runs/compare?first_run_id=1&second_run_id=2").status_code == 404
