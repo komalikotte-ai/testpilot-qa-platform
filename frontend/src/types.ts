@@ -99,3 +99,6 @@ export interface StatusCodeMetric { actual_status:number|null; label:string; res
 
 
 export interface TargetHostMetric { host:string; runs:number; passed_checks:number; failed_checks:number; failed_runs:number; pass_rate:number; failed_run_rate:number; }
+
+
+export interface FailureCategoryMetric { category:string; failure_count:number; affected_cases:number; latest_failure_at:string; }

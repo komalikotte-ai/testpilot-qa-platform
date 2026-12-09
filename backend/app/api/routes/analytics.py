@@ -192,3 +192,30 @@ def target_host_analytics(limit: int = Query(default=10, ge=1, le=50), db: Sessi
         item["pass_rate"] = round(item["passed_checks"] / checks * 100, 2) if checks else 0
         item["failed_run_rate"] = round(item["failed_runs"] / item["runs"] * 100, 2) if item["runs"] else 0
     return sorted(rows, key=lambda item: (item["runs"], item["failed_run_rate"]), reverse=True)[:limit]
+
+
+@router.get("/failure-categories")
+def failure_category_analytics(limit: int = Query(default=10, ge=1, le=30), db: Session = Depends(get_db)):
+    rows = db.execute(select(TestResult, TestRun.started_at).join(TestRun, TestResult.run_id == TestRun.id)
+        .where(TestResult.status == "failed").order_by(TestRun.started_at.desc())).all()
+    categories = {}
+    for result, started_at in rows:
+        message = (result.error_message or "").lower()
+        if "timeout" in message or "timed out" in message:
+            category = "timeout"
+        elif result.actual_status is None:
+            category = "network_or_navigation"
+        elif result.actual_status >= 500:
+            category = "server_error"
+        elif result.actual_status >= 400:
+            category = "client_error"
+        elif result.actual_status != result.expected_status:
+            category = "status_mismatch"
+        else:
+            category = "other"
+        item = categories.setdefault(category, {"category": category, "failure_count": 0, "affected_cases": set(), "latest_failure_at": started_at})
+        item["failure_count"] += 1; item["affected_cases"].add(result.case_id)
+        if started_at > item["latest_failure_at"]:
+            item["latest_failure_at"] = started_at
+    output = [{"category": item["category"], "failure_count": item["failure_count"], "affected_cases": len(item["affected_cases"]), "latest_failure_at": item["latest_failure_at"]} for item in categories.values()]
+    return sorted(output, key=lambda item: item["failure_count"], reverse=True)[:limit]

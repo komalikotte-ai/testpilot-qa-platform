@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -20,6 +20,7 @@ export default function App() {
   const [slowCases, setSlowCases] = useState<SlowCase[]>([]);
   const [statusCodes, setStatusCodes] = useState<StatusCodeMetric[]>([]);
   const [targetHosts, setTargetHosts] = useState<TargetHostMetric[]>([]);
+  const [failureCategories, setFailureCategories] = useState<FailureCategoryMetric[]>([]);
   const [selectedSuite, setSelectedSuite] = useState<number | "">("");
   const [suiteName, setSuiteName] = useState("");
   const [suiteSearch, setSuiteSearch] = useState("");
@@ -60,8 +61,8 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData, flakyData, slowData, statusCodeData, targetHostData] = await Promise.all([
-        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(), api.flakyCases(), api.slowestCases(), api.statusCodeDistribution(), api.targetHostAnalytics(),
+      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData, flakyData, slowData, statusCodeData, targetHostData, failureCategoryData] = await Promise.all([
+        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(), api.flakyCases(), api.slowestCases(), api.statusCodeDistribution(), api.targetHostAnalytics(), api.failureCategoryAnalytics(),
       ]);
       setSuites(suiteData);
       setCases(caseData);
@@ -75,6 +76,7 @@ export default function App() {
       setSlowCases(slowData);
       setStatusCodes(statusCodeData);
       setTargetHosts(targetHostData);
+      setFailureCategories(failureCategoryData);
       setApiHealthy(health.status === "healthy");
       setSelectedSuite((current) => current || suiteData[0]?.id || "");
       setError("");
@@ -280,6 +282,9 @@ export default function App() {
               <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
               <Stat label="PASS RATE" value={Math.round(summary.pass_rate)} detail={`${summary.total_runs} recorded runs · percent`} icon="%" />
             </div>
+            <section className="panel"><PanelTitle title="Failure categories" subtitle="Classified failure patterns to help prioritize fixes" />
+              {failureCategories.length === 0 ? <Empty title="No failure categories yet" text="Failure patterns appear after failed checks are recorded." /> : <div className="suite-list">{failureCategories.map((item) => <div className="suite-card" key={item.category}><div className="suite-info"><strong>{item.category.replace(/_/g, " ")}</strong><span>{item.affected_cases} affected test case(s)</span></div><strong>{item.failure_count} failures</strong></div>)}</div>}
+            </section>
             <section className="panel"><PanelTitle title="Target environment quality" subtitle="Execution and failure rates grouped by target hostname" />
               {targetHosts.length === 0 ? <Empty title="No target history yet" text="Target host quality appears after executions are recorded." /> : <div className="suite-list">{targetHosts.map((item) => <div className="suite-card" key={item.host}><div className="suite-info"><strong>{item.host}</strong><span>{item.runs} runs · {item.failed_runs} runs with failures · {item.failed_checks} failed checks</span></div><strong>{item.pass_rate}% pass</strong></div>)}</div>}
             </section>
