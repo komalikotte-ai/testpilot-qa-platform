@@ -786,3 +786,25 @@ def test_search_run_results_filters_by_status_and_case_name(client):
 
 def test_search_run_results_validates_status_filter(client):
     assert client.get("/api/v1/runs/results/search?status=skipped").status_code == 422
+
+
+def test_failure_hotspots_ranks_cases_by_failure_count(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Hotspot suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=3, passed=1, failed=2)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=201, case_name="Login", status="failed", expected_status=200, actual_status=500, duration_ms=10, error_message="500"),
+            TestResult(run_id=run.id, case_id=202, case_name="Search", status="failed", expected_status=200, actual_status=404, duration_ms=10, error_message="404"),
+            TestResult(run_id=run.id, case_id=203, case_name="Home", status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/failure-hotspots")
+    assert response.status_code == 200
+    assert {row["case_name"] for row in response.json()} == {"Login", "Search"}
+    assert response.json()[0]["failure_count"] == 1
+
+
+def test_failure_hotspots_respects_limit(client):
+    assert client.get("/api/v1/analytics/failure-hotspots?limit=0").status_code == 422
