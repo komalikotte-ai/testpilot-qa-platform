@@ -9,3 +9,5 @@
 .case-row-editable{align-items:flex-start}.case-edit-form{flex:1;min-width:0;display:grid;gap:8px}.case-edit-form input{width:100%;min-width:0;border:1px solid #e1e6ee;border-radius:6px;padding:8px 9px;font:11px 'DM Sans'}.case-edit-fields{display:grid;grid-template-columns:1fr 115px;gap:8px}.case-edit-actions{display:flex;gap:7px}.small-btn.muted{color:#788397}
 
 .suite-card-editable{align-items:flex-start}.suite-edit-form{flex:1;min-width:0;display:grid;gap:8px}.suite-edit-form input,.suite-edit-form textarea{width:100%;min-width:0;border:1px solid #e1e6ee;border-radius:6px;padding:8px 9px;font:11px 'DM Sans';resize:vertical}.suite-edit-actions{display:flex;gap:7px}
+
+.run-filters{display:flex;gap:9px;margin:0 0 14px}.run-filters select{min-width:180px;border:1px solid #e1e6ee;border-radius:7px;padding:9px 10px;font:11px 'DM Sans';color:#27364b;background:#fff}@media(max-width:520px){.run-filters{display:grid}.run-filters select{width:100%}}

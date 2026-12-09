@@ -36,15 +36,16 @@ def execute_suite(suite_id: int, payload: RunCreate, db: Session = Depends(get_d
 def list_runs(
     limit: int = Query(default=50, ge=1, le=100, description="Maximum number of runs to return."),
     offset: int = Query(default=0, ge=0, description="Number of runs to skip."),
+    suite_id: int | None = Query(default=None, ge=1),
+    run_status: str | None = Query(default=None, pattern="^(running|completed|completed_with_failures)$"),
     db: Session = Depends(get_db),
 ):
-    query = (
-        select(TestRun)
-        .options(selectinload(TestRun.results))
-        .order_by(TestRun.id.desc())
-        .limit(limit)
-        .offset(offset)
-    )
+    query = select(TestRun).options(selectinload(TestRun.results))
+    if suite_id is not None:
+        query = query.where(TestRun.suite_id == suite_id)
+    if run_status is not None:
+        query = query.where(TestRun.status == run_status)
+    query = query.order_by(TestRun.id.desc()).limit(limit).offset(offset)
     return db.scalars(query).all()
 
 

@@ -236,3 +236,26 @@ def test_duplicate_suite_copies_case_definitions_without_copying_runs(client):
 
 def test_duplicate_suite_returns_not_found_for_unknown_suite(client):
     assert client.post("/api/v1/suites/999/duplicate").status_code == 404
+
+
+
+def test_run_history_filters_by_suite_and_status(client):
+    first = client.post("/api/v1/suites", json={"name": "First run suite"}).json()
+    second = client.post("/api/v1/suites", json={"name": "Second run suite"}).json()
+    for suite_id in (first["id"], second["id"]):
+        response = client.post(f"/api/v1/suites/{suite_id}/runs", json={"target_url": "https://example.com"})
+        assert response.status_code == 201
+
+    by_suite = client.get(f"/api/v1/runs?suite_id={first['id']}")
+    by_status = client.get("/api/v1/runs?run_status=completed")
+    combined = client.get(f"/api/v1/runs?suite_id={second['id']}&run_status=completed&limit=1")
+
+    assert len(by_suite.json()) == 1
+    assert by_suite.json()[0]["suite_id"] == first["id"]
+    assert len(by_status.json()) == 2
+    assert len(combined.json()) == 1
+    assert combined.json()[0]["suite_id"] == second["id"]
+
+
+def test_run_history_rejects_unknown_status_filter(client):
+    assert client.get("/api/v1/runs?run_status=unknown").status_code == 422

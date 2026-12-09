@@ -22,6 +22,8 @@ export default function App() {
   const [expectedStatus, setExpectedStatus] = useState(200);
   const [caseSearch, setCaseSearch] = useState("");
   const [caseStatusFilter, setCaseStatusFilter] = useState("all");
+  const [runSuiteFilter, setRunSuiteFilter] = useState("all");
+  const [runStatusFilter, setRunStatusFilter] = useState("all");
   const [editingCaseId, setEditingCaseId] = useState<number | null>(null);
   const [editCaseName, setEditCaseName] = useState("");
   const [editCaseDescription, setEditCaseDescription] = useState("");
@@ -125,6 +127,12 @@ export default function App() {
     setTab("runs");
   }
 
+  const visibleRuns = useMemo(() => runs.filter((run) => {
+    const matchesSuite = runSuiteFilter === "all" || run.suite_id === Number(runSuiteFilter);
+    const matchesStatus = runStatusFilter === "all" || (runStatusFilter === "failed" ? run.failed > 0 : run.status === runStatusFilter);
+    return matchesSuite && matchesStatus;
+  }), [runs, runSuiteFilter, runStatusFilter]);
+
   const totalPassed = runs.reduce((sum, run) => sum + run.passed, 0);
   const totalFailed = runs.reduce((sum, run) => sum + run.failed, 0);
 
@@ -196,8 +204,9 @@ export default function App() {
             </section>
           </div>}
 
-          {tab === "runs" && <section className="panel"><PanelTitle title="Execution history" subtitle="Recorded browser smoke-test runs" />
-            {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{runs.map((run) => <div className="table-row" key={run.id}><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}
+          {tab === "runs" && <section className="panel"><PanelTitle title="Execution history" subtitle={`${visibleRuns.length} of ${runs.length} recorded run(s)`} />
+            <div className="run-filters"><select aria-label="Filter runs by suite" value={runSuiteFilter} onChange={(e) => setRunSuiteFilter(e.target.value)}><option value="all">All suites</option>{suites.map((suite) => <option key={suite.id} value={suite.id}>{suite.name}</option>)}</select><select aria-label="Filter runs by result" value={runStatusFilter} onChange={(e) => setRunStatusFilter(e.target.value)}><option value="all">All results</option><option value="completed">Completed</option><option value="failed">Has failures</option></select></div>
+            {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : visibleRuns.length === 0 ? <Empty title="No matching runs" text="Change the suite or result filter." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{visibleRuns.map((run) => <div className="table-row" key={run.id}><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}
           </section>}
           <footer>TestPilot QA Platform <span>Built for reliable software quality · MVP</span></footer>
         </section>
