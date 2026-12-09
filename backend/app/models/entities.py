@@ -31,6 +31,26 @@ class TestCase(Base):
     expected_status: Mapped[int] = mapped_column(Integer, default=200)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     suite: Mapped["TestSuite"] = relationship(back_populates="cases")
+    priority_record: Mapped["TestCasePriority | None"] = relationship(back_populates="case", uselist=False, cascade="all, delete-orphan")
+
+    @property
+    def priority(self) -> str:
+        return self.priority_record.priority if self.priority_record else "normal"
+
+    @priority.setter
+    def priority(self, value: str) -> None:
+        if self.priority_record is None:
+            self.priority_record = TestCasePriority(priority=value)
+        else:
+            self.priority_record.priority = value
+
+
+class TestCasePriority(Base):
+    __tablename__ = "test_case_priorities"
+
+    case_id: Mapped[int] = mapped_column(ForeignKey("test_cases.id", ondelete="CASCADE"), primary_key=True)
+    priority: Mapped[str] = mapped_column(String(12), nullable=False, default="normal")
+    case: Mapped["TestCase"] = relationship(back_populates="priority_record")
 
 
 class TestRun(Base):
