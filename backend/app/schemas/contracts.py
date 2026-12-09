@@ -27,6 +27,7 @@ class CaseCreate(BaseModel):
     description: str = Field(default="", max_length=2000)
     target_path: str = Field(min_length=1, max_length=2048)
     expected_status: int = Field(default=200, ge=100, le=599)
+    priority: str = Field(default="normal", pattern="^(critical|high|normal|low)$")
 
     @field_validator("target_path")
     @classmethod
