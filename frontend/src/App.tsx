@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "./api";
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase } from "./types";
 
 type Tab = "overview" | "suites" | "cases" | "runs";
 
@@ -16,6 +16,8 @@ export default function App() {
   const [suiteAnalytics, setSuiteAnalytics] = useState<SuiteAnalytics[]>([]);
   const [runTrend, setRunTrend] = useState<RunTrendPoint[]>([]);
   const [failureHotspots, setFailureHotspots] = useState<FailureHotspot[]>([]);
+  const [flakyCases, setFlakyCases] = useState<FlakyCase[]>([]);
+  const [slowCases, setSlowCases] = useState<SlowCase[]>([]);
   const [selectedSuite, setSelectedSuite] = useState<number | "">("");
   const [suiteName, setSuiteName] = useState("");
   const [suiteSearch, setSuiteSearch] = useState("");
@@ -33,6 +35,7 @@ export default function App() {
   const [runSuiteFilter, setRunSuiteFilter] = useState("all");
   const [runStatusFilter, setRunStatusFilter] = useState("all");
   const [runTargetSearch, setRunTargetSearch] = useState("");
+  const [selectedRunIds, setSelectedRunIds] = useState<number[]>([]);
   const [compareFirst, setCompareFirst] = useState("");
   const [compareSecond, setCompareSecond] = useState("");
   const [runComparison, setRunComparison] = useState<RunComparison | null>(null);
@@ -53,8 +56,8 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData] = await Promise.all([
-        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(),
+      const [suiteData, caseData, runData, health, summaryData, suiteAnalyticsData, trendData, hotspotData, flakyData, slowData] = await Promise.all([
+        api.suites(), api.cases(), api.runs(50, 0), api.health(), api.dashboardSummary(), api.suiteAnalytics(), api.runTrend(), api.failureHotspots(), api.flakyCases(), api.slowestCases(),
       ]);
       setSuites(suiteData);
       setCases(caseData);
@@ -64,6 +67,8 @@ export default function App() {
       setSuiteAnalytics(suiteAnalyticsData);
       setRunTrend(trendData);
       setFailureHotspots(hotspotData);
+      setFlakyCases(flakyData);
+      setSlowCases(slowData);
       setApiHealthy(health.status === "healthy");
       setSelectedSuite((current) => current || suiteData[0]?.id || "");
       setError("");
@@ -201,6 +206,17 @@ export default function App() {
     setTab("runs");
   }
 
+  function toggleRunSelection(id: number, checked: boolean) {
+    setSelectedRunIds((current) => checked ? [...new Set([...current, id])] : current.filter((value) => value !== id));
+  }
+
+  function deleteSelectedRuns() {
+    if (!selectedRunIds.length || !confirm(`Delete ${selectedRunIds.length} selected runs and their saved results? This cannot be undone.`)) return;
+    const ids = [...selectedRunIds];
+    void perform(() => api.bulkDeleteRuns(ids), `${ids.length} run(s) deleted.`);
+    setSelectedRunIds([]);
+  }
+
   async function loadMoreRuns() {
     if (loadingMoreRuns || !hasMoreRuns) return;
     setLoadingMoreRuns(true);
@@ -255,6 +271,12 @@ export default function App() {
               <Stat label="FAILED CHECKS" value={totalFailed} detail="Require attention" icon="!" />
               <Stat label="PASS RATE" value={Math.round(summary.pass_rate)} detail={`${summary.total_runs} recorded runs · percent`} icon="%" />
             </div>
+            <section className="panel"><PanelTitle title="Slowest test cases" subtitle="Average execution time across saved results (minimum two samples)" />
+              {slowCases.length === 0 ? <Empty title="Not enough timing data" text="A case appears after at least two saved results." /> : <div className="suite-list">{slowCases.map((item) => <div className="suite-card" key={item.case_id}><div className="suite-info"><strong>{item.case_name}</strong><span>{item.sample_count} samples · max {item.maximum_duration_ms}ms</span></div><strong>{Math.round(item.average_duration_ms)}ms avg</strong></div>)}</div>}
+            </section>
+            <section className="panel"><PanelTitle title="Flaky test cases" subtitle="Cases that have both passed and failed in recent history" />
+              {flakyCases.length === 0 ? <Empty title="No flaky cases detected" text="A case is flagged after it has both passed and failed." /> : <div className="suite-list">{flakyCases.map((item) => <div className="suite-card" key={item.case_id}><div className="suite-info"><strong>{item.case_name}</strong><span>{item.passed} passed · {item.failed} failed across {item.runs_observed} results</span></div><strong>{item.flaky_rate}%</strong></div>)}</div>}
+            </section>
             <section className="panel"><PanelTitle title="Most frequent failures" subtitle="Cases with the highest historical failure counts" />
               {failureHotspots.length === 0 ? <Empty title="No recurring failures" text="Failed cases will appear here when runs record failures." /> : <div className="suite-list">{failureHotspots.map((item) => <div className="suite-card" key={item.case_id}><div className="suite-info"><strong>{item.case_name}</strong><span>{item.failure_count} failures across {item.affected_runs} run(s)</span></div><strong>{new Date(item.last_failed_at).toLocaleDateString()}</strong></div>)}</div>}
             </section>
@@ -306,8 +328,8 @@ export default function App() {
             {resultMatches.length > 0 && <div className="result-search-list">{resultMatches.map((item) => <div key={`${item.run_id}-${item.case_id}`}><strong>Run #{item.run_id} · {item.case_name}</strong><span>{item.status} · expected {item.expected_status}, actual {item.actual_status ?? "N/A"} · {item.duration_ms}ms · {item.target_url}</span>{item.error_message && <small>{item.error_message}</small>}</div>)}</div>}
             <div className="run-compare-toolbar"><input aria-label="First run ID" type="number" min="1" placeholder="First run ID" value={compareFirst} onChange={(e) => setCompareFirst(e.target.value)} /><input aria-label="Second run ID" type="number" min="1" placeholder="Second run ID" value={compareSecond} onChange={(e) => setCompareSecond(e.target.value)} /><button className="small-btn" disabled={busy || !compareFirst || !compareSecond} onClick={() => void perform(async () => { const result = await api.compareRuns(Number(compareFirst), Number(compareSecond)); setRunComparison(result); }, "Run comparison loaded.")}>Compare runs</button></div>
             {runComparison && <div className="run-comparison"><strong>Comparison: #{runComparison.first_run_id} vs #{runComparison.second_run_id}</strong>{runComparison.cases.length === 0 ? <p>No case results are available in these runs.</p> : runComparison.cases.map((item) => <div className="result-line" key={item.case_id}><strong>{item.case_name}</strong><span>{item.first_status} → {item.second_status}</span><span>{item.first_duration_ms ?? "—"}ms → {item.second_duration_ms ?? "—"}ms</span>{item.status_changed && <em>Status changed</em>}</div>)}<button className="small-btn muted" onClick={() => setRunComparison(null)}>Close comparison</button></div>}
-            <div className="run-toolbar"><div className="run-filters"><input aria-label="Search target URL" placeholder="Search target URL…" value={runTargetSearch} onChange={(e) => setRunTargetSearch(e.target.value)} /><select aria-label="Filter runs by suite" value={runSuiteFilter} onChange={(e) => setRunSuiteFilter(e.target.value)}><option value="all">All suites</option>{suites.map((suite) => <option key={suite.id} value={suite.id}>{suite.name}</option>)}</select><select aria-label="Filter runs by result" value={runStatusFilter} onChange={(e) => setRunStatusFilter(e.target.value)}><option value="all">All results</option><option value="completed">Completed</option><option value="failed">Has failures</option></select></div><a className="export-btn" href={`${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/v1/runs/export/csv`}>↓ Export CSV</a></div>
-            {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : visibleRuns.length === 0 ? <Empty title="No matching runs" text="Change the suite or result filter." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{visibleRuns.map((run) => <div className="table-row" key={run.id}><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><button className="small-btn" disabled={busy} onClick={() => void perform(() => api.rerun(run.id), `Run #${run.id} re-executed.`)}>Re-run</button>{run.failed > 0 && <button className="small-btn" disabled={busy} onClick={() => void perform(() => api.rerunFailed(run.id), `Failed cases from run #${run.id} retried.`)}>Retry failed</button>}<button className="small-btn" disabled={busy} onClick={() => { if (confirm(`Delete run #${run.id} and its saved results?`)) void perform(() => api.deleteRun(run.id), `Run #${run.id} deleted.`); }}>Delete</button><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}{hasMoreRuns && <button className="small-btn load-more-btn" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>{loadingMoreRuns ? "Loading…" : "Load more runs"}</button>}
+            <div className="run-toolbar"><div className="run-filters"><input aria-label="Search target URL" placeholder="Search target URL…" value={runTargetSearch} onChange={(e) => setRunTargetSearch(e.target.value)} /><select aria-label="Filter runs by suite" value={runSuiteFilter} onChange={(e) => setRunSuiteFilter(e.target.value)}><option value="all">All suites</option>{suites.map((suite) => <option key={suite.id} value={suite.id}>{suite.name}</option>)}</select><select aria-label="Filter runs by result" value={runStatusFilter} onChange={(e) => setRunStatusFilter(e.target.value)}><option value="all">All results</option><option value="completed">Completed</option><option value="failed">Has failures</option></select></div><div className="run-actions">{selectedRunIds.length > 0 && <button className="bulk-delete-btn" disabled={busy} onClick={deleteSelectedRuns}>Delete selected ({selectedRunIds.length})</button>}<a className="export-btn" href={`${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/v1/runs/export/csv`}>↓ Export CSV</a></div></div>
+            {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : visibleRuns.length === 0 ? <Empty title="No matching runs" text="Change the suite or result filter." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{visibleRuns.map((run) => <div className="table-row" key={run.id}><label className="run-select"><input type="checkbox" aria-label={`Select run ${run.id}`} checked={selectedRunIds.includes(run.id)} onChange={(e) => toggleRunSelection(run.id, e.target.checked)} /></label><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><a className="export-btn" href={api.runJsonUrl(run.id)}>JSON report</a><button className="small-btn" disabled={busy} onClick={() => void perform(() => api.rerun(run.id), `Run #${run.id} re-executed.`)}>Re-run</button>{run.failed > 0 && <button className="small-btn" disabled={busy} onClick={() => void perform(() => api.rerunFailed(run.id), `Failed cases from run #${run.id} retried.`)}>Retry failed</button>}<button className="small-btn" disabled={busy} onClick={() => { if (confirm(`Delete run #${run.id} and its saved results?`)) void perform(() => api.deleteRun(run.id), `Run #${run.id} deleted.`); }}>Delete</button><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}{hasMoreRuns && <button className="small-btn load-more-btn" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>{loadingMoreRuns ? "Loading…" : "Load more runs"}</button>}
           </section>}
           <footer>TestPilot QA Platform <span>Built for reliable software quality · MVP</span></footer>
         </section>

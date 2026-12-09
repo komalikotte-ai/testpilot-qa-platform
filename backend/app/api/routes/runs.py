@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
 from app.models.entities import TestSuite, TestCase, TestRun, TestResult
-from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate
+from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete
 from app.services.execution import execute_case
 
 router = APIRouter(prefix="/api/v1", tags=["Test Runs"])
@@ -158,6 +158,26 @@ def compare_runs(
     return {"first_run_id": first.id, "second_run_id": second.id, "cases": comparisons}
 
 
+@router.get("/runs/{run_id}/export/json")
+def export_run_json(run_id: int, db: Session = Depends(get_db)):
+    run = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
+    if not run:
+        raise HTTPException(404, "Test run not found")
+    return {
+        "format": "testpilot-run-v1",
+        "run": {
+            "id": run.id, "suite_id": run.suite_id, "target_url": run.target_url,
+            "status": run.status, "total": run.total, "passed": run.passed,
+            "failed": run.failed, "started_at": run.started_at,
+        },
+        "results": [{
+            "case_id": item.case_id, "case_name": item.case_name, "status": item.status,
+            "expected_status": item.expected_status, "actual_status": item.actual_status,
+            "duration_ms": item.duration_ms, "error_message": item.error_message,
+        } for item in run.results],
+    }
+
+
 @router.get("/runs/{run_id}", response_model=RunOut)
 def get_run(run_id: int, db: Session = Depends(get_db)):
     run = db.scalar(select(TestRun).where(TestRun.id == run_id).options(selectinload(TestRun.results)))
@@ -232,6 +252,19 @@ def export_run_history_csv(db: Session = Depends(get_db)):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="testpilot-run-history.csv"'},
     )
+
+
+@router.post("/runs/bulk-delete")
+def bulk_delete_runs(payload: RunBulkDelete, db: Session = Depends(get_db)):
+    records = db.scalars(select(TestRun).where(TestRun.id.in_(payload.ids))).all()
+    found_ids = {run.id for run in records}
+    missing_ids = sorted(set(payload.ids) - found_ids)
+    if missing_ids:
+        raise HTTPException(404, f"Run(s) not found: {', '.join(map(str, missing_ids))}")
+    for run in records:
+        db.delete(run)
+    db.commit()
+    return {"deleted_count": len(records)}
 
 
 @router.delete("/runs/{run_id}", status_code=status.HTTP_204_NO_CONTENT)

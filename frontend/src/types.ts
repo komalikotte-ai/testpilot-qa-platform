@@ -87,3 +87,9 @@ export interface SearchResult { run_id:number; suite_id:number; target_url:strin
 
 
 export interface FailureHotspot { case_id:number; case_name:string; failure_count:number; affected_runs:number; last_failed_at:string; }
+
+
+export interface FlakyCase { case_id:number; case_name:string; passed:number; failed:number; latest_run_at:string; runs_observed:number; flaky_rate:number; }
+
+
+export interface SlowCase { case_id:number; case_name:string; sample_count:number; average_duration_ms:number; maximum_duration_ms:number; }

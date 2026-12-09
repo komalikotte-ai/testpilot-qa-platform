@@ -1,4 +1,4 @@
-import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot } from "./types";
+import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -18,6 +18,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<{ status: string }>("/health"),
   dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
+  slowestCases: () => request<SlowCase[]>("/api/v1/analytics/slowest-cases"),
+  flakyCases: () => request<FlakyCase[]>("/api/v1/analytics/flaky-cases"),
   failureHotspots: () => request<FailureHotspot[]>("/api/v1/analytics/failure-hotspots"),
   suiteAnalytics: () => request<SuiteAnalytics[]>("/api/v1/analytics/suites"),
   runTrend: (days = 14) => request<RunTrendPoint[]>(`/api/v1/analytics/trend?days=${days}`),
@@ -52,6 +54,8 @@ export const api = {
   runs: (limit = 50, offset = 0) => request<TestRun[]>(`/api/v1/runs?limit=${limit}&offset=${offset}`),
   rerun: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun`, { method: "POST" }),
   rerunFailed: (runId: number) => request<TestRun>(`/api/v1/runs/${runId}/rerun-failed`, { method: "POST" }),
+  runJsonUrl: (runId: number) => `${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/v1/runs/${runId}/export/json`,
+  bulkDeleteRuns: (ids: number[]) => request<{deleted_count:number}>("/api/v1/runs/bulk-delete", { method: "POST", body: JSON.stringify({ids}) }),
   deleteRun: (runId: number) => request<void>(`/api/v1/runs/${runId}`, { method: "DELETE" }),
   executeSelected: (suiteId: number, caseIds: number[], target_url: string) => request<TestRun>(`/api/v1/suites/${suiteId}/runs/selected`, { method: "POST", body: JSON.stringify({ case_ids: caseIds, target_url }) }),
   execute: (suiteId: number, target_url: string) =>

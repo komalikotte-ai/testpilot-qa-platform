@@ -808,3 +808,103 @@ def test_failure_hotspots_ranks_cases_by_failure_count(client):
 
 def test_failure_hotspots_respects_limit(client):
     assert client.get("/api/v1/analytics/failure-hotspots?limit=0").status_code == 422
+
+
+def test_flaky_cases_detects_mixed_pass_and_failure_history(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Flaky suite"}).json()
+    with SessionLocal() as db:
+        run_one = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=1, passed=1, failed=0)
+        run_two = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add_all([run_one, run_two]); db.flush()
+        db.add_all([
+            TestResult(run_id=run_one.id, case_id=301, case_name="Intermittent login", status="passed", expected_status=200, actual_status=200, duration_ms=50, error_message=""),
+            TestResult(run_id=run_two.id, case_id=301, case_name="Intermittent login", status="failed", expected_status=200, actual_status=500, duration_ms=50, error_message="500"),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/flaky-cases")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["flaky_rate"] == 50.0
+
+
+def test_flaky_cases_omits_cases_with_consistent_outcomes(client):
+    assert client.get("/api/v1/analytics/flaky-cases?limit=0").status_code == 422
+
+
+def test_slowest_cases_ranks_by_average_duration_and_minimum_samples(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Slow case suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed", total=3, passed=3, failed=0)
+        db.add(run); db.flush()
+        db.add_all([
+            TestResult(run_id=run.id, case_id=401, case_name="Slow endpoint", status="passed", expected_status=200, actual_status=200, duration_ms=500, error_message=""),
+            TestResult(run_id=run.id, case_id=401, case_name="Slow endpoint", status="passed", expected_status=200, actual_status=200, duration_ms=700, error_message=""),
+            TestResult(run_id=run.id, case_id=402, case_name="Fast endpoint", status="passed", expected_status=200, actual_status=200, duration_ms=30, error_message=""),
+        ]); db.commit()
+    response = client.get("/api/v1/analytics/slowest-cases?minimum_runs=2")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["case_name"] == "Slow endpoint"
+    assert response.json()[0]["average_duration_ms"] == 600
+
+
+def test_slowest_cases_validates_limits(client):
+    assert client.get("/api/v1/analytics/slowest-cases?minimum_runs=0").status_code == 422
+
+
+def test_export_run_json_includes_run_metadata_and_results(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "JSON report suite"}).json()
+    with SessionLocal() as db:
+        run = TestRun(suite_id=suite["id"], target_url="https://example.com", status="completed_with_failures", total=1, passed=0, failed=1)
+        db.add(run); db.flush()
+        db.add(TestResult(run_id=run.id, case_id=501, case_name="Checkout", status="failed", expected_status=200, actual_status=500, duration_ms=123, error_message="Unexpected status"))
+        db.commit(); run_id = run.id
+    response = client.get(f"/api/v1/runs/{run_id}/export/json")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["format"] == "testpilot-run-v1"
+    assert data["run"]["failed"] == 1
+    assert data["results"][0]["case_name"] == "Checkout"
+    assert data["results"][0]["duration_ms"] == 123
+
+
+def test_export_run_json_returns_not_found_for_missing_run(client):
+    assert client.get("/api/v1/runs/999/export/json").status_code == 404
+
+
+def test_bulk_delete_runs_removes_runs_and_cascaded_results(client):
+    from app.db.session import SessionLocal
+    from app.models.entities import TestRun, TestResult
+    suite = client.post("/api/v1/suites", json={"name": "Bulk run delete suite"}).json()
+    with SessionLocal() as db:
+        first = TestRun(suite_id=suite["id"], target_url="https://one.example", status="completed", total=1, passed=1, failed=0)
+        second = TestRun(suite_id=suite["id"], target_url="https://two.example", status="completed", total=1, passed=1, failed=0)
+        db.add_all([first, second]); db.flush()
+        db.add_all([
+            TestResult(run_id=first.id, case_id=601, case_name="One", status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""),
+            TestResult(run_id=second.id, case_id=602, case_name="Two", status="passed", expected_status=200, actual_status=200, duration_ms=10, error_message=""),
+        ]); db.commit(); ids = [first.id, second.id]
+    response = client.post("/api/v1/runs/bulk-delete", json={"ids": ids})
+    assert response.status_code == 200
+    assert response.json()["deleted_count"] == 2
+    assert client.get(f"/api/v1/runs/{ids[0]}").status_code == 404
+    with SessionLocal() as db:
+        assert db.query(TestResult).count() == 0
+
+
+def test_bulk_delete_runs_is_atomic_when_any_id_is_missing(client):
+    suite = client.post("/api/v1/suites", json={"name": "Atomic run delete suite"}).json()
+    run = client.post(f"/api/v1/suites/{suite['id']}/runs", json={"target_url": "https://example.com"}).json()
+    response = client.post("/api/v1/runs/bulk-delete", json={"ids": [run["id"], 999]})
+    assert response.status_code == 404
+    assert client.get(f"/api/v1/runs/{run['id']}").status_code == 200
+
+
+def test_bulk_delete_runs_rejects_duplicate_or_empty_ids(client):
+    assert client.post("/api/v1/runs/bulk-delete", json={"ids": []}).status_code == 422
+    assert client.post("/api/v1/runs/bulk-delete", json={"ids": [1, 1]}).status_code == 422

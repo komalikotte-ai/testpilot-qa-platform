@@ -122,3 +122,16 @@ class SelectedRunCreate(RunCreate):
         if len(set(value)) != len(value):
             raise ValueError("Duplicate case IDs are not allowed.")
         return value
+
+
+class RunBulkDelete(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=100)
+
+    @field_validator("ids")
+    @classmethod
+    def validate_unique_run_ids(cls, value: list[int]) -> list[int]:
+        if any(item < 1 for item in value):
+            raise ValueError("Run IDs must be positive integers.")
+        if len(set(value)) != len(value):
+            raise ValueError("Duplicate run IDs are not allowed.")
+        return value
