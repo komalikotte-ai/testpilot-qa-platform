@@ -135,3 +135,12 @@ class RunBulkDelete(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("Duplicate run IDs are not allowed.")
         return value
+
+
+class CaseVersionRestore(BaseModel):
+    change_reason: str = Field(
+        default="Restored from an earlier version",
+        min_length=1,
+        max_length=300,
+    )
+
