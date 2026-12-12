@@ -197,3 +197,25 @@ export interface QualityGateReport {
   };
   suites: QualityGateSuite[];
 }
+
+export interface CaseRiskItem {
+  case_id: number;
+  suite_id: number;
+  suite_name: string;
+  case_name: string;
+  priority: "critical" | "high" | "normal" | "low";
+  risk_score: number;
+  risk_band: "high" | "medium" | "low";
+  sample_runs: number;
+  failed_runs: number;
+  failure_rate_percent: number;
+  last_executed_at: string | null;
+  days_since_last_execution: number | null;
+  never_executed: boolean;
+  latest_error: string;
+}
+export interface CaseRiskReport {
+  policy: { samples_per_case: number; stale_after_days: number };
+  summary: { total_cases: number; returned_cases: number; high_risk: number; medium_risk: number; low_risk: number; never_executed: number };
+  items: CaseRiskItem[];
+}

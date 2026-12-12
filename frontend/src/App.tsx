@@ -2,9 +2,10 @@ import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } fro
 import type { ReactNode } from "react";
 import { api } from "./api";
 import QualityGatesPanel from "./QualityGatesPanel";
+import CaseRiskPanel from "./CaseRiskPanel";
 import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
 
-type Tab = "overview" | "suites" | "cases" | "runs" | "quality";
+type Tab = "overview" | "suites" | "cases" | "runs" | "quality" | "risk";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -260,10 +261,10 @@ export default function App() {
         <div className="brand"><div className="brand-mark">T</div><div><strong>TestPilot</strong><span>QUALITY CONTROL</span></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav>
-          {(["overview", "suites", "cases", "runs", "quality"] as Tab[]).map((item) => (
+          {(["overview", "suites", "cases", "runs", "quality", "risk"] as Tab[]).map((item) => (
             <button key={item} className={tab === item ? "nav-item active" : "nav-item"} onClick={() => setTab(item)}>
-              <span className="nav-icon">{({ overview: "▦", suites: "▤", cases: "☷", runs: "◷", quality: "✓" })[item]}</span>
-              {({ overview: "Overview", suites: "Test suites", cases: "Test cases", runs: "Test runs", quality: "Quality gates" })[item]}
+              <span className="nav-icon">{({ overview: "▦", suites: "▤", cases: "☷", runs: "◷", quality: "✓", risk: "!" })[item]}</span>
+              {({ overview: "Overview", suites: "Test suites", cases: "Test cases", runs: "Test runs", quality: "Quality gates", risk: "Case risk" })[item]}
               {item === "runs" && runs.length > 0 && <span className="nav-count">{runs.length}</span>}
             </button>
           ))}
@@ -272,9 +273,9 @@ export default function App() {
       </aside>
 
       <main className="main-content">
-        <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-sep">/</span><strong>{tab === "overview" ? "Overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Quality gates" : "Test runs"}</strong></div><button className="refresh-btn" onClick={() => void refresh()}>↻ Refresh</button></header>
+        <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-sep">/</span><strong>{tab === "overview" ? "Overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Quality gates" : tab === "risk" ? "Case risk" : "Test runs"}</strong></div><button className="refresh-btn" onClick={() => void refresh()}>↻ Refresh</button></header>
         <section className="page">
-          <div className="page-heading"><div><div className="eyebrow">QUALITY ASSURANCE / CONTROL CENTER</div><h1>{tab === "overview" ? "Testing overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Release quality gates" : "Execution history"}</h1><p>Manage automated checks and track the quality of your applications.</p></div><div className="date-chip">● &nbsp; Live workspace</div></div>
+          <div className="page-heading"><div><div className="eyebrow">QUALITY ASSURANCE / CONTROL CENTER</div><h1>{tab === "overview" ? "Testing overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Release quality gates" : tab === "risk" ? "Test case risk register" : "Execution history"}</h1><p>Manage automated checks and track the quality of your applications.</p></div><div className="date-chip">● &nbsp; Live workspace</div></div>
 
           {error && <div className="alert error">{error}<button onClick={() => setError("")}>×</button></div>}
           {notice && <div className="alert success">{notice}<button onClick={() => setNotice("")}>×</button></div>}
@@ -363,6 +364,7 @@ export default function App() {
             {runs.length === 0 ? <Empty title="No executions recorded" text="Run a test suite from the overview to see results." /> : visibleRuns.length === 0 ? <Empty title="No matching runs" text="Change the suite or result filter." /> : <div className="runs-table"><div className="table-head"><span>RUN</span><span>SUITE</span><span>RESULT</span><span>TARGET</span><span>DATE</span></div>{visibleRuns.map((run) => <div className="table-row" key={run.id}><label className="run-select"><input type="checkbox" aria-label={`Select run ${run.id}`} checked={selectedRunIds.includes(run.id)} onChange={(e) => toggleRunSelection(run.id, e.target.checked)} /></label><strong>#{run.id}</strong><span>{suites.find((s) => s.id === run.suite_id)?.name || `Suite ${run.suite_id}`}</span><span><Status status={run.status} /> <small>{run.passed}/{run.total} passed</small></span><span className="target-cell">{run.target_url}</span><span>{new Date(run.started_at).toLocaleString()}</span><a className="export-btn" href={api.runJsonUrl(run.id)}>JSON report</a><button className="small-btn" disabled={busy} onClick={() => void perform(() => api.rerun(run.id), `Run #${run.id} re-executed.`)}>Re-run</button>{run.failed > 0 && <button className="small-btn" disabled={busy} onClick={() => void perform(() => api.rerunFailed(run.id), `Failed cases from run #${run.id} retried.`)}>Retry failed</button>}<button className="small-btn" disabled={busy} onClick={() => { if (confirm(`Delete run #${run.id} and its saved results?`)) void perform(() => api.deleteRun(run.id), `Run #${run.id} deleted.`); }}>Delete</button><div className="run-details">{run.results.map((result) => <div key={result.id} className="result-line"><Status status={result.status} /><strong>{result.case_name}</strong><span>Expected {result.expected_status} · Actual {result.actual_status ?? "N/A"} · {result.duration_ms}ms</span>{result.error_message && <em>{result.error_message}</em>}</div>)}</div></div>)}</div>}{hasMoreRuns && <button className="small-btn load-more-btn" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>{loadingMoreRuns ? "Loading…" : "Load more runs"}</button>}
           </section>}
           {tab === "quality" && <QualityGatesPanel />}
+          {tab === "risk" && <CaseRiskPanel />}
           <footer>TestPilot QA Platform <span>Built for reliable software quality · MVP</span></footer>
         </section>
       </main>
