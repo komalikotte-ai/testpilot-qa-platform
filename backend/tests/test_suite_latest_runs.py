@@ -18,6 +18,7 @@ def test_suite_latest_runs_include_suites_without_execution_history(client):
     )
     db.add_all([first, second])
     db.commit()
+    expected_latest_run_id = second.id
     db.close()
 
     response = client.get("/api/v1/analytics/suite-latest-runs")
@@ -25,6 +26,6 @@ def test_suite_latest_runs_include_suites_without_execution_history(client):
     rows = {row["suite_name"]: row for row in response.json()}
     assert rows["Never executed suite"]["latest_run"] is None
     latest = rows["Executed suite"]["latest_run"]
-    assert latest["run_id"] == second.id
+    assert latest["run_id"] == expected_latest_run_id
     assert latest["failed"] == 1
     assert latest["pass_rate"] == 50
