@@ -7,8 +7,8 @@ from io import StringIO
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models.entities import TestCase, TestSuite
-from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete
+from app.models.entities import TestCase, TestSuite, CaseTag
+from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete, CaseTagsUpdate
 
 router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
 
@@ -20,6 +20,7 @@ def list_cases(
     offset: int = Query(default=0, ge=0, description="Number of cases to skip."),
     search: str | None = Query(default=None, min_length=1, max_length=160),
     expected_status: int | None = Query(default=None, ge=100, le=599),
+    tag: str | None = Query(default=None, min_length=1, max_length=40),
     db: Session = Depends(get_db),
 ):
     query = select(TestCase).order_by(TestCase.id.desc())
@@ -35,6 +36,11 @@ def list_cases(
             )
     if expected_status is not None:
         query = query.where(TestCase.expected_status == expected_status)
+    if tag is not None:
+        normalized_tag = tag.strip().lower()
+        query = query.where(
+            TestCase.id.in_(select(CaseTag.case_id).where(CaseTag.tag == normalized_tag))
+        )
     query = query.limit(limit).offset(offset)
     return db.scalars(query).all()
 
@@ -271,3 +277,34 @@ def paginated_case_execution_history(
         "offset": offset,
         "items": items,
     }
+
+
+@router.get("/{case_id}/tags")
+def list_case_tags(case_id: int, db: Session = Depends(get_db)):
+    """List the normalized labels attached to one test case."""
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+    tags = db.scalars(
+        select(CaseTag.tag).where(CaseTag.case_id == case_id).order_by(CaseTag.tag)
+    ).all()
+    return {"case_id": case_id, "tags": tags}
+
+
+@router.put("/{case_id}/tags")
+def replace_case_tags(
+    case_id: int,
+    payload: CaseTagsUpdate,
+    db: Session = Depends(get_db),
+):
+    """Atomically replace all tags for a case; an empty list clears its labels."""
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+
+    existing = db.scalars(select(CaseTag).where(CaseTag.case_id == case_id)).all()
+    for item in existing:
+        db.delete(item)
+    db.flush()
+
+    db.add_all(CaseTag(case_id=case_id, tag=tag) for tag in payload.tags)
+    db.commit()
+    return {"case_id": case_id, "tags": sorted(payload.tags), "count": len(payload.tags)}
