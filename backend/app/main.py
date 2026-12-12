@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.db.session import Base, engine
 from app.models import entities  # noqa: F401 - register models
-from app.api.routes import health, suites, cases, runs, analytics, run_comparison, reliability, quality_gates, duration_budgets, case_risk, retention, environment_health, failure_digest, suite_period_comparison
+from app.api.routes import health, suites, cases, runs, analytics, run_comparison, reliability, quality_gates, duration_budgets, case_risk, retention, environment_health, failure_digest, suite_period_comparison, priority_coverage
 
 Base.metadata.create_all(bind=engine)
 
@@ -33,6 +33,7 @@ app.include_router(retention.router)
 app.include_router(environment_health.router)
 app.include_router(failure_digest.router)
 app.include_router(suite_period_comparison.router)
+app.include_router(priority_coverage.router)
 
 
 @app.get("/")
