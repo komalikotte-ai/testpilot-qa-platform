@@ -1,4 +1,4 @@
-import type { CaseExecutionFrequency, RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap, FlakyConfidence, DetailedRunComparison, RetryExecution, RetryAttempt, QualityGateReport, CaseRiskReport } from "./types";
+import type { CaseExecutionFrequency, RunIntegrity, EndpointReliability, RecentFailures, SlowExecution, SuiteComparison, StatusMismatch, ExecutionCalendarDay, CaseDurationTrend, RegressionMetric, Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap, FlakyConfidence, DetailedRunComparison, RetryExecution, RetryAttempt, QualityGateReport, CaseRiskReport, DurationBudgetReport } from "./types";
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -20,6 +20,7 @@ export const api = {
   dashboardSummary: () => request<DashboardSummary>("/api/v1/analytics/summary"),
   qualityGates: (minimumRuns = 3, maximumFailureRate = 0, recentRuns = 10) => request<QualityGateReport>(`/api/v1/quality-gates/suites?min_runs=${minimumRuns}&max_failure_rate=${maximumFailureRate}&recent_runs=${recentRuns}`),
   caseRisk: (samples = 10, staleDays = 30) => request<CaseRiskReport>(`/api/v1/analytics/case-risk?samples=${samples}&stale_after_days=${staleDays}`),
+  durationBudgets: (budgetMs = 30000, runs = 20) => request<DurationBudgetReport>(`/api/v1/analytics/duration-budgets?budget_ms=${budgetMs}&runs_per_suite=${runs}`),
   coverageGaps: () => request<CoverageGap[]>("/api/v1/analytics/coverage-gaps"),
   suiteStability: (runs = 10) => request<SuiteStabilityMetric[]>(`/api/v1/analytics/suite-stability?runs_per_suite=${runs}`),
   failureCategoryAnalytics: () => request<FailureCategoryMetric[]>("/api/v1/analytics/failure-categories"),
