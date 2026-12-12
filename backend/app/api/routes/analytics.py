@@ -417,6 +417,7 @@ def suite_latest_runs(db: Session = Depends(get_db)):
     latest_run_id = (
         select(func.max(TestRun.id))
         .where(TestRun.suite_id == TestSuite.id)
+        .correlate(TestSuite)
         .scalar_subquery()
     )
     rows = db.execute(
