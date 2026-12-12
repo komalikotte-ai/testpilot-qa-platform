@@ -144,3 +144,10 @@ class RetryPolicyCreate(BaseModel):
     initial_delay_ms: int = Field(default=0, ge=0, le=5000)
     backoff_multiplier: float = Field(default=2.0, ge=1.0, le=3.0)
 
+
+
+class QualityGatePolicyUpsert(BaseModel):
+    minimum_pass_rate: float = Field(default=100.0, ge=0, le=100)
+    maximum_failed_cases: int = Field(default=0, ge=0, le=10000)
+    maximum_duration_ms: int | None = Field(default=None, ge=1, le=3600000)
+    enabled: bool = True
