@@ -1,6 +1,9 @@
+import csv
 from datetime import datetime, timezone
+from io import StringIO
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -79,3 +82,38 @@ def evaluate_suite_quality_gates(
         },
         "suites": evaluated,
     }
+
+
+@router.get("/suites/export.csv")
+def export_suite_quality_gates(
+    min_runs: int = Query(default=3, ge=1, le=100),
+    max_failure_rate: float = Query(default=0, ge=0, le=100),
+    recent_runs: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Download the current quality-gate evaluation as a flat CSV report."""
+    report = evaluate_suite_quality_gates(
+        min_runs=min_runs,
+        max_failure_rate=max_failure_rate,
+        recent_runs=recent_runs,
+        db=db,
+    )
+    buffer = StringIO()
+    columns = [
+        "suite_id", "suite_name", "passed", "sample_runs", "required_runs",
+        "passed_checks", "failed_checks", "total_checks", "failure_rate_percent",
+        "maximum_failure_rate_percent", "reasons",
+    ]
+    writer = csv.DictWriter(buffer, fieldnames=columns)
+    writer.writeheader()
+    for suite in report["suites"]:
+        row = {key: suite.get(key) for key in columns}
+        row["reasons"] = ";".join(suite["reasons"])
+        writer.writerow(row)
+    buffer.seek(0)
+    filename = f"testpilot-quality-gates-{datetime.now(timezone.utc).date().isoformat()}.csv"
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
