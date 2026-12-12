@@ -1,4 +1,5 @@
 from datetime import datetime
+from time import sleep
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 import csv
@@ -6,8 +7,8 @@ from io import StringIO
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.db.session import get_db
-from app.models.entities import TestSuite, TestCase, TestRun, TestResult
-from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete
+from app.models.entities import TestSuite, TestCase, TestRun, TestResult, ExecutionAttempt
+from app.schemas.contracts import RunCreate, RunOut, SelectedRunCreate, RunBulkDelete, RetryPolicyCreate
 from app.services.execution import execute_case
 
 router = APIRouter(prefix="/api/v1", tags=["Test Runs"])
@@ -374,3 +375,119 @@ def export_run_junit_xml(run_id: int, db: Session = Depends(get_db)):
         media_type="application/xml",
         headers={"Content-Disposition": f'attachment; filename="testpilot-run-{run_id}.xml"'},
     )
+
+
+
+@router.post("/runs/{run_id}/retry-policy", status_code=status.HTTP_201_CREATED)
+def execute_retry_policy(
+    run_id: int,
+    payload: RetryPolicyCreate,
+    db: Session = Depends(get_db),
+):
+    """Retry only failed cases and retain every attempt as an immutable record.
+
+    max_attempts includes the initial retry attempt. A case stops retrying as soon
+    as it passes. Backoff is bounded by the schema to keep request duration sane.
+    """
+    previous = db.scalar(
+        select(TestRun)
+        .where(TestRun.id == run_id)
+        .options(selectinload(TestRun.results))
+    )
+    if not previous:
+        raise HTTPException(404, "Test run not found")
+
+    failed_ids = {item.case_id for item in previous.results if item.status == "failed"}
+    if not failed_ids:
+        raise HTTPException(409, "The selected run has no failed cases to retry")
+
+    cases = db.scalars(
+        select(TestCase)
+        .where(TestCase.suite_id == previous.suite_id, TestCase.id.in_(failed_ids))
+        .order_by(TestCase.id)
+    ).all()
+    if not cases:
+        raise HTTPException(409, "Failed test cases no longer exist in this suite")
+
+    retry_run = TestRun(
+        suite_id=previous.suite_id,
+        target_url=previous.target_url,
+        status="running",
+        total=len(cases),
+    )
+    db.add(retry_run)
+    db.flush()
+
+    attempt_count = 0
+    for case in cases:
+        final_result = None
+        for attempt_number in range(1, payload.max_attempts + 1):
+            outcome = execute_case(case, previous.target_url)
+            attempt_count += 1
+            db.add(ExecutionAttempt(
+                run_id=retry_run.id,
+                case_id=case.id,
+                case_name=case.name,
+                attempt_number=attempt_number,
+                status=outcome["status"],
+                actual_status=outcome["actual_status"],
+                expected_status=outcome["expected_status"],
+                duration_ms=outcome["duration_ms"],
+                error_message=outcome["error_message"],
+            ))
+            final_result = outcome
+            if outcome["status"] == "passed":
+                break
+            if attempt_number < payload.max_attempts and payload.initial_delay_ms:
+                delay_ms = payload.initial_delay_ms * (
+                    payload.backoff_multiplier ** (attempt_number - 1)
+                )
+                sleep(delay_ms / 1000)
+
+        db.add(TestResult(run_id=retry_run.id, **final_result))
+
+    db.flush()
+    retry_run.passed = sum(
+        1 for item in db.scalars(
+            select(TestResult).where(TestResult.run_id == retry_run.id)
+        ).all() if item.status == "passed"
+    )
+    retry_run.failed = retry_run.total - retry_run.passed
+    retry_run.status = "completed" if retry_run.failed == 0 else "completed_with_failures"
+    db.commit()
+
+    saved = db.scalar(
+        select(TestRun)
+        .where(TestRun.id == retry_run.id)
+        .options(selectinload(TestRun.results))
+    )
+    attempts = db.scalars(
+        select(ExecutionAttempt)
+        .where(ExecutionAttempt.run_id == retry_run.id)
+        .order_by(ExecutionAttempt.case_id, ExecutionAttempt.attempt_number)
+    ).all()
+    return {
+        "run": {
+            "id": saved.id,
+            "suite_id": saved.suite_id,
+            "target_url": saved.target_url,
+            "status": saved.status,
+            "total": saved.total,
+            "passed": saved.passed,
+            "failed": saved.failed,
+            "started_at": saved.started_at,
+        },
+        "retry_policy": payload.model_dump(),
+        "attempt_count": attempt_count,
+        "attempts": [{
+            "case_id": item.case_id,
+            "case_name": item.case_name,
+            "attempt_number": item.attempt_number,
+            "status": item.status,
+            "actual_status": item.actual_status,
+            "expected_status": item.expected_status,
+            "duration_ms": item.duration_ms,
+            "error_message": item.error_message,
+            "created_at": item.created_at,
+        } for item in attempts],
+    }

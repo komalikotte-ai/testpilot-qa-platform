@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 
@@ -62,3 +62,26 @@ class TestResult(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str] = mapped_column(Text, default="")
     run: Mapped["TestRun"] = relationship(back_populates="results")
+
+
+class ExecutionAttempt(Base):
+    """Immutable record of one execution attempt within a retry-policy run."""
+
+    __tablename__ = "execution_attempts"
+    __table_args__ = (
+        UniqueConstraint("run_id", "case_id", "attempt_number", name="uq_execution_attempt_number"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("test_runs.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    case_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    case_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    actual_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expected_status: Mapped[int] = mapped_column(Integer, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
