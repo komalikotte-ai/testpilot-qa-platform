@@ -135,3 +135,12 @@ class RunBulkDelete(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("Duplicate run IDs are not allowed.")
         return value
+
+
+class RetryPolicyCreate(BaseModel):
+    """Bounded retry configuration for failed cases in a previous run."""
+
+    max_attempts: int = Field(default=3, ge=1, le=5)
+    initial_delay_ms: int = Field(default=0, ge=0, le=5000)
+    backoff_multiplier: float = Field(default=2.0, ge=1.0, le=3.0)
+
