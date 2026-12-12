@@ -51,7 +51,6 @@ def test_restoring_a_version_creates_a_new_version_without_rewriting_history(cli
     assert restored.json()["target_path"] == "/checkout"
     assert restored.json()["change_reason"] == "Revert endpoint change"
 
-    current = client.get(f"/api/v1/cases/{case_id}")
     # The API exposes cases through the list and update endpoints; confirm the
     # restored state via a filtered list rather than relying on a detail route.
     listing = client.get("/api/v1/cases", params={"search": "Checkout"})
