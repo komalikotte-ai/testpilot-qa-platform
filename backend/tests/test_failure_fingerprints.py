@@ -27,12 +27,16 @@ def test_failure_fingerprints_group_volatile_values(client):
 
     response = client.get("/api/v1/analytics/failure-fingerprints?minimum_occurrences=2")
     assert response.status_code == 200
-    assert len(response.json()) == 1
-    assert response.json()[0]["occurrences"] == 2
-    assert response.json()[0]["affected_cases"] == 2
+    payload = response.json()
+    assert payload["scanned_failures"] == 2
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["occurrences"] == 2
+    assert payload["items"][0]["affected_cases"] == 2
+    assert payload["items"][0]["affected_runs"] == 2
 
 
 def test_failure_fingerprints_exclude_single_occurrences(client):
     response = client.get("/api/v1/analytics/failure-fingerprints?minimum_occurrences=5")
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json()["items"] == []
+    assert response.json()["scanned_failures"] == 0
