@@ -76,6 +76,8 @@ npm run build
 ## Environment variables
 See `backend/.env.example`. The frontend uses `VITE_API_URL` and defaults to `http://127.0.0.1:8000`.
 
+Browser execution blocks target URLs that resolve to loopback, private, link-local, or other non-public IP addresses. For a trusted local development environment that intentionally tests a local service, set `ALLOW_PRIVATE_TARGETS=true` in the backend environment. Do not enable this when the API is exposed to untrusted users. The execution service rechecks browser requests so redirects and subresources are subject to the same policy.
+
 ## Project structure
 ```text
 backend/
