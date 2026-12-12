@@ -219,3 +219,21 @@ export interface CaseRiskReport {
   summary: { total_cases: number; returned_cases: number; high_risk: number; medium_risk: number; low_risk: number; never_executed: number };
   items: CaseRiskItem[];
 }
+ 
+export interface DurationBudgetSuite {
+  suite_id: number;
+  suite_name: string;
+  sample_runs: number;
+  budget_ms: number;
+  p50_duration_ms: number | null;
+  p95_duration_ms: number | null;
+  maximum_duration_ms: number | null;
+  budget_overruns: number;
+  budget_overrun_rate_percent: number;
+  within_budget: boolean;
+}
+export interface DurationBudgetReport {
+  policy: { budget_ms: number; runs_per_suite: number };
+  summary: { total_suites: number; suites_with_samples: number; within_budget: number; over_budget: number };
+  suites: DurationBudgetSuite[];
+}
