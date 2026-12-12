@@ -60,7 +60,7 @@ def case_risk_prioritization(
                 else round(min(stale_days / stale_after_days, 1) * 25, 2)
             )
             priority = case.priority
-            failure_points = round(failure_rate * 0.5, 2)
+            failure_points = round(failure_rate * 0.7, 2)
             priority_points = _PRIORITY_WEIGHT.get(priority, 10)
             score = min(100, round(failure_points + priority_points + freshness_points, 2))
             band = "high" if score >= 70 else "medium" if score >= 40 else "low"
