@@ -7,8 +7,8 @@ from io import StringIO
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models.entities import TestCase, TestSuite
-from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete
+from app.models.entities import TestCase, TestSuite, CaseTag
+from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete, CaseTagsUpdate
 
 router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
 
@@ -271,3 +271,34 @@ def paginated_case_execution_history(
         "offset": offset,
         "items": items,
     }
+
+
+@router.get("/{case_id}/tags")
+def list_case_tags(case_id: int, db: Session = Depends(get_db)):
+    """List the normalized labels attached to one test case."""
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+    tags = db.scalars(
+        select(CaseTag.tag).where(CaseTag.case_id == case_id).order_by(CaseTag.tag)
+    ).all()
+    return {"case_id": case_id, "tags": tags}
+
+
+@router.put("/{case_id}/tags")
+def replace_case_tags(
+    case_id: int,
+    payload: CaseTagsUpdate,
+    db: Session = Depends(get_db),
+):
+    """Atomically replace all tags for a case; an empty list clears its labels."""
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+
+    existing = db.scalars(select(CaseTag).where(CaseTag.case_id == case_id)).all()
+    for item in existing:
+        db.delete(item)
+    db.flush()
+
+    db.add_all(CaseTag(case_id=case_id, tag=tag) for tag in payload.tags)
+    db.commit()
+    return {"case_id": case_id, "tags": sorted(payload.tags), "count": len(payload.tags)}
