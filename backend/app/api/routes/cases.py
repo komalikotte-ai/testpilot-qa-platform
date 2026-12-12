@@ -7,8 +7,9 @@ from io import StringIO
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.models.entities import TestCase, TestSuite
-from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete
+from app.models.entities import TestCase, TestSuite, TestCaseVersion
+from app.schemas.contracts import CaseCreate, CaseUpdate, CaseOut, CaseBulkCreate, CaseBulkDelete, CaseVersionRestore
+from app.services.case_versions import record_case_version, latest_case_version_number, case_version_payload
 
 router = APIRouter(prefix="/api/v1/cases", tags=["Test Cases"])
 
@@ -45,6 +46,8 @@ def create_case(payload: CaseCreate, db: Session = Depends(get_db)):
         raise HTTPException(404, "Test suite not found")
     case = TestCase(**payload.model_dump())
     db.add(case)
+    db.flush()
+    record_case_version(db, case, change_reason="Initial test case version")
     db.commit()
     db.refresh(case)
     return case
@@ -55,8 +58,14 @@ def update_case(case_id: int, payload: CaseUpdate, db: Session = Depends(get_db)
     case = db.get(TestCase, case_id)
     if not case:
         raise HTTPException(404, "Test case not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    changed = any(getattr(case, key) != value for key, value in changes.items())
+    if changed and latest_case_version_number(db, case.id) == 0:
+        record_case_version(db, case, change_reason="Baseline snapshot before version history was enabled")
+    for key, value in changes.items():
         setattr(case, key, value)
+    if changed:
+        record_case_version(db, case, change_reason="Updated test case definition")
     db.commit()
     db.refresh(case)
     return case
@@ -82,6 +91,9 @@ def bulk_create_cases(payload: CaseBulkCreate, db: Session = Depends(get_db)):
 
     created = [TestCase(**item.model_dump()) for item in payload.cases]
     db.add_all(created)
+    db.flush()
+    for case in created:
+        record_case_version(db, case, change_reason="Initial test case version")
     db.commit()
     for case in created:
         db.refresh(case)
@@ -115,6 +127,8 @@ def duplicate_case(case_id: int, db: Session = Depends(get_db)):
         expected_status=original.expected_status,
     )
     db.add(duplicate)
+    db.flush()
+    record_case_version(db, duplicate, change_reason=f"Duplicated from case {original.id}")
     db.commit()
     db.refresh(duplicate)
     return duplicate
@@ -197,6 +211,9 @@ def import_cases_csv(
         raise HTTPException(404, f"Test suite(s) not found: {', '.join(map(str, missing_ids))}")
     created = [TestCase(**item.model_dump()) for item in validated]
     db.add_all(created)
+    db.flush()
+    for case in created:
+        record_case_version(db, case, change_reason="Imported from CSV")
     db.commit()
     for case in created:
         db.refresh(case)
@@ -271,3 +288,82 @@ def paginated_case_execution_history(
         "offset": offset,
         "items": items,
     }
+
+
+
+@router.get("/{case_id}/versions")
+def list_case_versions(
+    case_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Return a bounded, newest-first history of immutable case definitions."""
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+    query = (
+        select(TestCaseVersion)
+        .where(TestCaseVersion.case_id == case_id)
+        .order_by(TestCaseVersion.version_number.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    versions = db.scalars(query).all()
+    return {
+        "case_id": case_id,
+        "limit": limit,
+        "offset": offset,
+        "items": [case_version_payload(item) for item in versions],
+    }
+
+
+@router.get("/{case_id}/versions/{version_number}")
+def get_case_version(
+    case_id: int,
+    version_number: int,
+    db: Session = Depends(get_db),
+):
+    """Fetch one exact historical case definition."""
+    if not db.get(TestCase, case_id):
+        raise HTTPException(404, "Test case not found")
+    version = db.scalar(
+        select(TestCaseVersion).where(
+            TestCaseVersion.case_id == case_id,
+            TestCaseVersion.version_number == version_number,
+        )
+    )
+    if not version:
+        raise HTTPException(404, "Test case version not found")
+    return case_version_payload(version)
+
+
+@router.post("/{case_id}/versions/{version_number}/restore")
+def restore_case_version(
+    case_id: int,
+    version_number: int,
+    payload: CaseVersionRestore,
+    db: Session = Depends(get_db),
+):
+    """Restore an old definition by creating a new version, never rewriting history."""
+    case = db.get(TestCase, case_id)
+    if not case:
+        raise HTTPException(404, "Test case not found")
+    source = db.scalar(
+        select(TestCaseVersion).where(
+            TestCaseVersion.case_id == case_id,
+            TestCaseVersion.version_number == version_number,
+        )
+    )
+    if not source:
+        raise HTTPException(404, "Test case version not found")
+
+    if latest_case_version_number(db, case.id) == 0:
+        record_case_version(db, case, change_reason="Baseline before historical restore")
+    case.name = source.name
+    case.description = source.description
+    case.target_path = source.target_path
+    case.expected_status = source.expected_status
+    restored = record_case_version(db, case, change_reason=payload.change_reason)
+    db.commit()
+    db.refresh(restored)
+    return case_version_payload(restored)

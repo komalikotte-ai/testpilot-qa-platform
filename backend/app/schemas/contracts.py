@@ -137,6 +137,15 @@ class RunBulkDelete(BaseModel):
         return value
 
 
+class CaseVersionRestore(BaseModel):
+    change_reason: str = Field(
+        default="Restored from an earlier version",
+        min_length=1,
+        max_length=300,
+    )
+
+
+
 class RetryPolicyCreate(BaseModel):
     """Bounded retry configuration for failed cases in a previous run."""
 
