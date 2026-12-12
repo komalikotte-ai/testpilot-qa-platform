@@ -73,11 +73,12 @@ def test_case_risk_flags_never_executed_cases(client):
     db.flush()
     case = _case(db, suite.id, "Unverified path", "high")
     db.commit()
+    case_id = case.id
     db.close()
 
     item = client.get("/api/v1/analytics/case-risk").json()["items"][0]
 
-    assert item["case_id"] == case.id
+    assert item["case_id"] == case_id
     assert item["never_executed"] is True
     assert item["risk_score"] == 43
     assert item["risk_band"] == "medium"
