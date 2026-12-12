@@ -4,21 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections import defaultdict
 from datetime import datetime
 from typing import Iterable
 
 
 _SECRET_PATTERNS = (
-    (re.compile(r"(?i)(authorization\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,;]+"), r"\\1<redacted>"),
-    (re.compile(r"(?i)(token|api[_-]?key|password|secret)(\\s*[:=]\\s*)[^\\s,;]+"), r"\\1\\2<redacted>"),
-    (re.compile(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"), "<email>"),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer\s+)?[^\s,;]+"), r"\1<redacted>"),
+    (re.compile(r"(?i)(token|api[_-]?key|password|secret)(\s*[:=]\s*)[^\s,;]+"), r"\1\2<redacted>"),
+    (re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"), "<email>"),
 )
 _VOLATILE_PATTERNS = (
-    (re.compile(r"https?://[^\\s]+", re.IGNORECASE), "<url>"),
-    (re.compile(r"\\b[0-9a-f]{8}-[0-9a-f-]{27,}\\b", re.IGNORECASE), "<id>"),
-    (re.compile(r"\\b\\d+\\b"), "<n>"),
-    (re.compile(r"\\s+"), " "),
+    (re.compile(r"https?://[^\s]+", re.IGNORECASE), "<url>"),
+    (re.compile(r"\b[0-9a-f]{8}-[0-9a-f-]{27,}\b", re.IGNORECASE), "<id>"),
+    (re.compile(r"\b\d+\b"), "<n>"),
+    (re.compile(r"\s+"), " "),
 )
 
 
@@ -85,8 +84,9 @@ def group_failures(rows: Iterable[tuple], *, minimum_occurrences: int = 2, limit
             "case_names": sorted(item["case_names"]),
             "last_seen_at": item["last_seen_at"],
         })
-    return sorted(
-        output,
-        key=lambda item: (item["occurrences"], item["last_seen_at"] or datetime.min),
-        reverse=True,
-    )[:limit]
+
+    def sort_key(item: dict) -> tuple[int, float]:
+        seen = item["last_seen_at"]
+        return item["occurrences"], seen.timestamp() if isinstance(seen, datetime) else 0.0
+
+    return sorted(output, key=sort_key, reverse=True)[:limit]
