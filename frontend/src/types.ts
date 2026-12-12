@@ -167,3 +167,33 @@ export interface RetryExecution {
   max_attempts: number;
   attempts: Array<Omit<RetryAttempt, "id" | "run_id" | "created_at"> & { case_name: string }>;
 }
+
+export interface QualityGateSuite {
+  suite_id: number;
+  suite_name: string;
+  passed: boolean;
+  sample_runs: number;
+  required_runs: number;
+  recent_runs_limit: number;
+  passed_checks: number;
+  failed_checks: number;
+  total_checks: number;
+  failure_rate_percent: number;
+  maximum_failure_rate_percent: number;
+  reasons: string[];
+}
+export interface QualityGateReport {
+  evaluated_at: string;
+  policy: {
+    minimum_completed_runs: number;
+    maximum_failure_rate_percent: number;
+    recent_runs_per_suite: number;
+  };
+  summary: {
+    total_suites: number;
+    passing_suites: number;
+    failing_suites: number;
+    passed: boolean;
+  };
+  suites: QualityGateSuite[];
+}
