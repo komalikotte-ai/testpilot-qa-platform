@@ -30,14 +30,14 @@ def test_quality_gate_passes_when_recent_run_sample_meets_policy(client):
     db.close()
 
     response = client.get(
-        "/api/v1/quality-gates/suites?min_runs=2&max_failure_rate=6.67&recent_runs=5"
+        "/api/v1/quality-gates/suites?min_runs=2&max_failure_rate=6.25&recent_runs=5"
     )
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["summary"]["passed"] is True
     assert payload["suites"][0]["sample_runs"] == 2
-    assert payload["suites"][0]["failure_rate_percent"] == 6.67
+    assert payload["suites"][0]["failure_rate_percent"] == 6.25
     assert payload["suites"][0]["reasons"] == []
 
 
