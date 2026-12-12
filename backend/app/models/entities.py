@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 
@@ -62,3 +62,25 @@ class TestResult(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str] = mapped_column(Text, default="")
     run: Mapped["TestRun"] = relationship(back_populates="results")
+
+
+class QualityGatePolicy(Base):
+    """Release criteria evaluated against a suite's completed test runs."""
+
+    __tablename__ = "quality_gate_policies"
+    __table_args__ = (
+        UniqueConstraint("suite_id", name="uq_quality_gate_suite"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    suite_id: Mapped[int] = mapped_column(
+        ForeignKey("test_suites.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    minimum_pass_rate: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
+    maximum_failed_cases: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    maximum_duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
