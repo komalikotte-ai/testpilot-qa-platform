@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 
@@ -117,6 +117,10 @@ class TestCaseTag(Base):
 
 class TestRun(Base):
     __tablename__ = "test_runs"
+    __table_args__ = (
+        Index("ix_test_runs_suite_started", "suite_id", "started_at"),
+        Index("ix_test_runs_status_started", "status", "started_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     suite_id: Mapped[int] = mapped_column(ForeignKey("test_suites.id", ondelete="CASCADE"), index=True)
@@ -133,6 +137,10 @@ class TestRun(Base):
 
 class TestResult(Base):
     __tablename__ = "test_results"
+    __table_args__ = (
+        Index("ix_test_results_case_run", "case_id", "run_id"),
+        Index("ix_test_results_run_status", "run_id", "status"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("test_runs.id", ondelete="CASCADE"), index=True)
