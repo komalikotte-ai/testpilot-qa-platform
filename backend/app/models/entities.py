@@ -62,3 +62,19 @@ class TestResult(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str] = mapped_column(Text, default="")
     run: Mapped["TestRun"] = relationship(back_populates="results")
+
+
+class CaseTag(Base):
+    """Normalized searchable label attached to a test case."""
+
+    __tablename__ = "test_case_tags"
+    __table_args__ = (
+        UniqueConstraint("case_id", "tag", name="uq_test_case_tag"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    case_id: Mapped[int] = mapped_column(
+        ForeignKey("test_cases.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    tag: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
