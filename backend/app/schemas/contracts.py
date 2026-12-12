@@ -135,3 +135,24 @@ class RunBulkDelete(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("Duplicate run IDs are not allowed.")
         return value
+
+
+class CaseTagsUpdate(BaseModel):
+    """Replace the complete tag set for a test case."""
+
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("tags")
+    @classmethod
+    def normalize_tags(cls, values: list[str]) -> list[str]:
+        normalized = []
+        for raw in values:
+            value = raw.strip().lower()
+            if not value or len(value) > 40:
+                raise ValueError("Tags must contain between 1 and 40 characters.")
+            if not all(char.isalnum() or char in {"-", "_"} for char in value):
+                raise ValueError("Tags may contain only letters, numbers, hyphens, and underscores.")
+            if value not in normalized:
+                normalized.append(value)
+        return normalized
+
