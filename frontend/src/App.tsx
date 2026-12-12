@@ -3,9 +3,10 @@ import type { ReactNode } from "react";
 import { api } from "./api";
 import QualityGatesPanel from "./QualityGatesPanel";
 import CaseRiskPanel from "./CaseRiskPanel";
+import DurationBudgetPanel from "./DurationBudgetPanel";
 import type { Suite, TestCase, TestRun, DashboardSummary, SuiteAnalytics, RunComparison, RunTrendPoint, SearchResult, FailureHotspot, FlakyCase, SlowCase, StatusCodeMetric, TargetHostMetric, FailureCategoryMetric, SuiteStabilityMetric, CoverageGap } from "./types";
 
-type Tab = "overview" | "suites" | "cases" | "runs" | "quality" | "risk";
+type Tab = "overview" | "suites" | "cases" | "runs" | "quality" | "risk" | "budgets";
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -261,10 +262,10 @@ export default function App() {
         <div className="brand"><div className="brand-mark">T</div><div><strong>TestPilot</strong><span>QUALITY CONTROL</span></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav>
-          {(["overview", "suites", "cases", "runs", "quality", "risk"] as Tab[]).map((item) => (
+          {(["overview", "suites", "cases", "runs", "quality", "risk", "budgets"] as Tab[]).map((item) => (
             <button key={item} className={tab === item ? "nav-item active" : "nav-item"} onClick={() => setTab(item)}>
-              <span className="nav-icon">{({ overview: "▦", suites: "▤", cases: "☷", runs: "◷", quality: "✓", risk: "!" })[item]}</span>
-              {({ overview: "Overview", suites: "Test suites", cases: "Test cases", runs: "Test runs", quality: "Quality gates", risk: "Case risk" })[item]}
+              <span className="nav-icon">{({ overview: "▦", suites: "▤", cases: "☷", runs: "◷", quality: "✓", risk: "!", budgets: "◴" })[item]}</span>
+              {({ overview: "Overview", suites: "Test suites", cases: "Test cases", runs: "Test runs", quality: "Quality gates", risk: "Case risk", budgets: "Duration budgets" })[item]}
               {item === "runs" && runs.length > 0 && <span className="nav-count">{runs.length}</span>}
             </button>
           ))}
@@ -273,9 +274,9 @@ export default function App() {
       </aside>
 
       <main className="main-content">
-        <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-sep">/</span><strong>{tab === "overview" ? "Overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Quality gates" : tab === "risk" ? "Case risk" : "Test runs"}</strong></div><button className="refresh-btn" onClick={() => void refresh()}>↻ Refresh</button></header>
+        <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-sep">/</span><strong>{tab === "overview" ? "Overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Quality gates" : tab === "risk" ? "Case risk" : tab === "budgets" ? "Duration budgets" : "Test runs"}</strong></div><button className="refresh-btn" onClick={() => void refresh()}>↻ Refresh</button></header>
         <section className="page">
-          <div className="page-heading"><div><div className="eyebrow">QUALITY ASSURANCE / CONTROL CENTER</div><h1>{tab === "overview" ? "Testing overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Release quality gates" : tab === "risk" ? "Test case risk register" : "Execution history"}</h1><p>Manage automated checks and track the quality of your applications.</p></div><div className="date-chip">● &nbsp; Live workspace</div></div>
+          <div className="page-heading"><div><div className="eyebrow">QUALITY ASSURANCE / CONTROL CENTER</div><h1>{tab === "overview" ? "Testing overview" : tab === "suites" ? "Test suites" : tab === "cases" ? "Test cases" : tab === "quality" ? "Release quality gates" : tab === "risk" ? "Test case risk register" : tab === "budgets" ? "Suite execution budgets" : "Execution history"}</h1><p>Manage automated checks and track the quality of your applications.</p></div><div className="date-chip">● &nbsp; Live workspace</div></div>
 
           {error && <div className="alert error">{error}<button onClick={() => setError("")}>×</button></div>}
           {notice && <div className="alert success">{notice}<button onClick={() => setNotice("")}>×</button></div>}
@@ -365,6 +366,7 @@ export default function App() {
           </section>}
           {tab === "quality" && <QualityGatesPanel />}
           {tab === "risk" && <CaseRiskPanel />}
+          {tab === "budgets" && <DurationBudgetPanel />}
           <footer>TestPilot QA Platform <span>Built for reliable software quality · MVP</span></footer>
         </section>
       </main>
