@@ -20,6 +20,7 @@ def list_cases(
     offset: int = Query(default=0, ge=0, description="Number of cases to skip."),
     search: str | None = Query(default=None, min_length=1, max_length=160),
     expected_status: int | None = Query(default=None, ge=100, le=599),
+    tag: str | None = Query(default=None, min_length=1, max_length=40),
     db: Session = Depends(get_db),
 ):
     query = select(TestCase).order_by(TestCase.id.desc())
@@ -35,6 +36,11 @@ def list_cases(
             )
     if expected_status is not None:
         query = query.where(TestCase.expected_status == expected_status)
+    if tag is not None:
+        normalized_tag = tag.strip().lower()
+        query = query.where(
+            TestCase.id.in_(select(CaseTag.case_id).where(CaseTag.tag == normalized_tag))
+        )
     query = query.limit(limit).offset(offset)
     return db.scalars(query).all()
 
