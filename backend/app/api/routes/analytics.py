@@ -414,9 +414,13 @@ def case_duration_percentiles(
 @router.get("/suite-latest-runs")
 def suite_latest_runs(db: Session = Depends(get_db)):
     """Return each suite with its latest run, including suites that have never run."""
+    # Explicitly correlate only TestSuite. TestRun also appears in the
+    # outer query's LEFT JOIN, so implicit correlation removes the inner
+    # FROM clause on SQLAlchemy 2.x.
     latest_run_id = (
         select(func.max(TestRun.id))
         .where(TestRun.suite_id == TestSuite.id)
+        .correlate(TestSuite)
         .scalar_subquery()
     )
     rows = db.execute(
