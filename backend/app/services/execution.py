@@ -76,34 +76,32 @@ def execute_case(case, target_url: str) -> dict:
     actual_status = None
     error = ""
     result_status = "failed"
-    browser = None
-
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.route("**/*", _guard_browser_request)
-            response = page.goto(
-                destination,
-                wait_until="domcontentloaded",
-                timeout=15000,
-            )
-            actual_status = response.status if response else None
-            if actual_status == case.expected_status:
-                result_status = "passed"
-            else:
-                error = f"Expected HTTP {case.expected_status}, received {actual_status}."
+            try:
+                page = browser.new_page()
+                page.route("**/*", _guard_browser_request)
+                response = page.goto(
+                    destination,
+                    wait_until="domcontentloaded",
+                    timeout=15000,
+                )
+                actual_status = response.status if response else None
+                if actual_status == case.expected_status:
+                    result_status = "passed"
+                else:
+                    error = f"Expected HTTP {case.expected_status}, received {actual_status}."
+            finally:
+                try:
+                    browser.close()
+                except Exception:
+                    # Preserve the execution result; browser shutdown is best-effort.
+                    pass
     except PlaywrightTimeoutError:
         error = "Navigation timed out after 15 seconds."
     except Exception as exc:
         error = f"{type(exc).__name__}: {str(exc)[:500]}"
-    finally:
-        if browser is not None:
-            try:
-                browser.close()
-            except Exception:
-                # Preserve the execution result; browser shutdown is best-effort.
-                pass
 
     duration_ms = int((perf_counter() - started) * 1000)
     return {
