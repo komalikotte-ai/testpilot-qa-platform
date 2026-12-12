@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 
@@ -62,3 +62,24 @@ class TestResult(Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str] = mapped_column(Text, default="")
     run: Mapped["TestRun"] = relationship(back_populates="results")
+
+
+class TestCaseVersion(Base):
+    """Immutable snapshot of a test case definition at a point in its history."""
+
+    __tablename__ = "test_case_versions"
+    __table_args__ = (
+        UniqueConstraint("case_id", "version_number", name="uq_test_case_version_number"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    case_id: Mapped[int] = mapped_column(
+        ForeignKey("test_cases.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    target_path: Mapped[str] = mapped_column(String(2048), nullable=False)
+    expected_status: Mapped[int] = mapped_column(Integer, nullable=False)
+    change_reason: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
